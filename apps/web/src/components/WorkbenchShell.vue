@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { vTouchTap } from '../lib/touchTap.js'
-import { PhArchive, PhFolder, PhFolderOpen, PhCircleNotch, PhPencilSimple, PhPushPin, PhPushPinSlash, PhPlus, PhGear, PhX } from '@phosphor-icons/vue'
+import { PhArchive, PhFolder, PhFolderOpen, PhCircleNotch, PhTerminalWindow, PhPencilSimple, PhPushPin, PhPushPinSlash, PhPlus, PhGear, PhX } from '@phosphor-icons/vue'
 import { sessionActivity } from '../lib/backgroundTaskPresentation.js'
 import { v2Api, globalEventsUrl } from '../lib/v2Api.js'
 import { warmVideoWorker } from '../lib/videoSource.js'
@@ -147,7 +147,8 @@ const activeProjectId = computed(() => activeProject.value?.id || '')
 
 function taskView(task, projectId = task?.projectId) {
   if (!task?.agent) return null
-  return { ...task.agent, id: task.id, taskId: task.id, agentSessionId: task.agent.id, projectId, taskLifecycle: task.lifecycle, pinnedAt: task.pinnedAt, environment: task.environment }
+  const existing = tasksByProject.value[projectId]?.find(item => item.id === task.id)
+  return { ...task.agent, id: task.id, taskId: task.id, agentSessionId: task.agent.id, projectId, taskLifecycle: task.lifecycle, pinnedAt: task.pinnedAt, environment: task.environment, runningServiceCount: task.runningServiceCount ?? existing?.runningServiceCount ?? 0 }
 }
 
 function tasksForProject(projectId) { return tasksByProject.value[projectId] || [] }
@@ -166,6 +167,17 @@ function upsertTaskAgent(agent) {
   else nextTasks.unshift(nextTask)
   setProjectTasks(agent.projectId, nextTasks)
   return nextTask
+}
+
+function updateTaskServiceCount(taskId, runningCount) {
+  for (const [projectId, projectTasks] of Object.entries(tasksByProject.value)) {
+    const index = projectTasks.findIndex(task => task.id === taskId)
+    if (index < 0) continue
+    const nextTasks = [...projectTasks]
+    nextTasks[index] = { ...nextTasks[index], runningServiceCount: runningCount }
+    setProjectTasks(projectId, nextTasks)
+    return
+  }
 }
 
 function persistLayout() {
@@ -351,6 +363,10 @@ function openGlobalEvents() {
   globalEventSource.addEventListener('task', (event) => {
     const task = upsertTaskAgent(JSON.parse(event.data).agent)
     clearViewedTaskAttention(task)
+  })
+  globalEventSource.addEventListener('task-services', (event) => {
+    const { taskId, runningCount } = JSON.parse(event.data)
+    updateTaskServiceCount(taskId, runningCount)
   })
 }
 
@@ -613,6 +629,7 @@ onBeforeUnmount(() => {
                     <PhPushPin v-if="task.pinnedAt" class="theme-muted-text h-3 w-3 shrink-0" aria-label="已置顶" />
                     <span v-if="sessionActivity(task).waiting" class="shrink-0 text-[10px] text-[var(--theme-warningText)]">待回答</span>
                     <PhCircleNotch v-else-if="sessionActivity(task).running" class="theme-muted-text h-3 w-3 shrink-0 animate-spin" />
+                    <span v-if="task.runningServiceCount" class="service-running-marker ml-auto flex w-9 shrink-0 items-center gap-0.5 text-[10px]" :title="`${task.runningServiceCount} 个服务运行中`" :aria-label="`${task.runningServiceCount} 个服务运行中`"><PhTerminalWindow class="h-4 w-4 shrink-0" weight="bold" aria-hidden="true" /><span>{{ task.runningServiceCount }}</span></span>
                   </button>
                   <PxActionMenu class="agent-action" :label="`${task.title} 的更多操作`" :items="taskMenuItems(task)" @select="handleTaskMenu($event, task)" />
                 </div>
@@ -636,6 +653,7 @@ onBeforeUnmount(() => {
                   <PhPushPin v-if="task.pinnedAt" class="theme-muted-text h-3 w-3 shrink-0" aria-label="已置顶" />
                   <span v-if="sessionActivity(task).waiting" class="shrink-0 text-[10px] text-[var(--theme-warningText)]">待回答</span>
                   <PhCircleNotch v-else-if="sessionActivity(task).running" class="theme-muted-text h-3 w-3 shrink-0 animate-spin" aria-label="运行中" />
+                  <span v-if="task.runningServiceCount" class="service-running-marker ml-auto flex w-9 shrink-0 items-center gap-0.5 text-[10px]" :title="`${task.runningServiceCount} 个服务运行中`" :aria-label="`${task.runningServiceCount} 个服务运行中`"><PhTerminalWindow class="h-4 w-4 shrink-0" weight="bold" aria-hidden="true" /><span>{{ task.runningServiceCount }}</span></span>
                 </div>
                 <div class="theme-muted-text mt-1 flex min-w-0 items-center gap-2 text-[11px]" :title="projectForTask(task)?.repositoryRoot"><PhFolder class="h-[1em] w-[1em] shrink-0" /><span class="truncate">{{ projectForTask(task)?.displayName || '未知工作区' }}</span></div>
               </button>
@@ -770,6 +788,7 @@ onBeforeUnmount(() => {
 .agent-dot-failed { background: var(--theme-danger); }
 .agent-dot-waiting { background: var(--theme-warningText); }
 .agent-row.row-active { background: var(--theme-appPanelActive); }
+.service-running-marker { color: var(--theme-success); }
 @media (hover: hover) and (pointer: fine) {
   .workspace-heading:hover .workspace-action, .agent-row:hover .agent-action { opacity: 1; }
   .agent-row:not(.row-active):hover { background: var(--theme-appPanelHover); color: var(--theme-textPrimary); }

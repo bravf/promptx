@@ -558,10 +558,21 @@ export function registerRoutes(app, context) {
   app.get('/api/v2/events', (request, reply) => {
     const { raw, unsubscribes } = initializeSse(request, reply, corsPolicy)
     const writeTask = (agent) => sseWrite(raw, { type: 'task', task: repository.getTask(agent.taskId), agent })
+    const writeTaskServices = (taskId, services) => sseWrite(raw, {
+      type: 'task-services',
+      taskId,
+      runningCount: services.filter(service => service.running && !service.stopping).length,
+    })
     unsubscribes.push(eventHub.subscribeAll((event) => {
       if (event.type === 'agent') writeTask(event.agent)
+      if (event.type === 'services' && event.taskId) writeTaskServices(event.taskId, event.services || [])
     }))
-    try { repository.listAllAgents().forEach(writeTask) } catch { raw.destroy() }
+    try {
+      repository.listAllAgents().forEach(agent => {
+        writeTask(agent)
+        writeTaskServices(agent.taskId, agentManager.terminalService?.serviceSnapshot(agent.taskId) || [])
+      })
+    } catch { raw.destroy() }
   })
   app.post('/api/v2/task-events', (request, reply) => {
     const { subscriptions } = TaskEventSubscriptionsSchema.parse(request.body)

@@ -67,7 +67,7 @@ export async function createApp(options = {}) {
     const agent = repository.getTaskAgent(taskId)
     if (!agent) return
     const services = terminalService.serviceSnapshot(taskId)
-    eventHub.publish(agent.id, { type: 'services', services, ...(openTerminalId ? { openTerminalId } : {}) })
+    eventHub.publish(agent.id, { type: 'services', taskId, services, ...(openTerminalId ? { openTerminalId } : {}) })
   })
   const serviceTools = new ServiceToolHost(terminalService)
   await serviceTools.listen()

@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref, useId, watch } from 'vue'
-import { PhTerminalWindow, PhArrowSquareOut, PhHardDrives, PhCaretDown, PhCaretUp, PhSquare, PhArrowsClockwise } from '@phosphor-icons/vue'
+import { PhTerminalWindow, PhArrowSquareOut, PhCaretDown, PhCaretUp, PhSquare, PhArrowsClockwise } from '@phosphor-icons/vue'
 import { request } from '../lib/request.js'
 import { isRemoteTransport } from '../lib/transport.js'
 import PxButton from './PxButton.vue'
@@ -70,7 +70,7 @@ async function action(item, type) {
 <template>
   <section v-if="services.length" class="task-services flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border" aria-label="运行任务" @keydown.esc.stop.prevent="collapse">
     <button ref="trigger" type="button" class="service-heading flex w-full shrink-0 items-center gap-2 px-3 py-2.5 text-left text-xs" aria-label="运行任务" :aria-expanded="open" :aria-controls="contentId" @click="open = !open" @keydown.down.prevent="open = true">
-      <PhHardDrives class="theme-muted-text h-3.5 w-3.5 shrink-0" aria-hidden="true" /><span class="flex-1 font-medium">运行任务</span>
+      <PhTerminalWindow class="theme-muted-text h-4 w-4 shrink-0" aria-hidden="true" /><span class="flex-1 font-medium">运行任务</span>
       <span class="service-count rounded px-1.5 py-0.5 text-[10px]" :class="{ 'has-running': runningCount }">{{ [runningCount ? `${runningCount} 运行中` : '', failedCount ? `${failedCount} 失败` : '', !activeServices.length ? `${endedServices.length} 已结束` : ''].filter(Boolean).join(' · ') }}</span>
       <PhCaretUp v-if="open" class="theme-muted-text h-3.5 w-3.5" /><PhCaretDown v-else class="theme-muted-text h-3.5 w-3.5" />
     </button>
