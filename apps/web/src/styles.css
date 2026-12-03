@@ -1531,7 +1531,7 @@ body {
 /* 浮层的外框圆角统一，内部菜单项保留各自的圆角。 */
 .theme-popover { border-radius: var(--theme-layoutRadius); }
 
-/* 对话正文使用衬线字体，操作控件和代码保持各自字体。 */
-.timeline-markdown .prose-like { font-family: var(--theme-fontSerif); }
+/* 对话正文使用清晰的无衬线字体，操作控件和代码保持各自字体。 */
+.timeline-markdown .prose-like { font-family: "MiSans", var(--theme-fontSans); }
 .timeline-markdown button, .timeline-markdown select { font-family: var(--theme-fontSans); }
 .font-mono, code, pre { font-family: var(--theme-fontMono); }
