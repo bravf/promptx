@@ -46,6 +46,7 @@ const taskDrafts = new Map()
 const pendingSubmissions = new Map()
 const forkRequests = new Map()
 const forkSelection = ref(null)
+const composer = ref(null)
 const forkingSeq = ref(0)
 const openForkSession = inject('openForkSession', null)
 const toolExpansion = reactive(new Map())
@@ -698,6 +699,10 @@ async function forkReply(executionKind) {
   finally { forkingSeq.value = 0 }
 }
 
+function restoreQueuedMessage(content) {
+  composer.value?.restoreDraft(content)
+}
+
 async function submitPrompt(content) {
   if (!content.length || !activeTaskId.value) return
   // 发送新 prompt 后回到底部，并重新跟随本轮生成内容。
@@ -908,8 +913,8 @@ onBeforeUnmount(() => {
       <footer class="composer-wrap shrink-0 p-3 sm:p-4">
         <div v-if="error" class="error-row mx-auto mb-2 rounded-sm border px-3 py-2 text-xs" :class="contentWidthClass">{{ error }}</div>
         <div v-if="sendBlockedReason" class="writer-blocked-row mx-auto mb-2 flex items-center justify-between gap-3 rounded-sm border px-3 py-2 text-xs" :class="contentWidthClass"><span>{{ sendBlockedReason }}</span><PxButton variant="ghost" size="sm" class="shrink-0 font-medium" @click="sendBlockedReason = ''">重新尝试</PxButton></div>
-        <MessageQueuePanel :key="`queue:${activeTaskId}`" :task-id="activeTaskId" :visible="paneVisible" :class="contentWidthClass" class="mx-auto mb-2" />
-        <AgentComposer :mobile="mobile" :key="activeTaskId" :task-id="task.id" :running="activity.busy || stoppingTasks" :sending="sending" :blocked-reason="sendBlockedReason" :control="agentControl" :control-loading="controlLoading" :settings-loading="settingsLoading" :draft-content="draftContent" :on-submit="submitPrompt" :on-settings-change="updateAgentSettings" @cancel="stopAllTasks" @draft-change="saveTaskDraft" />
+        <MessageQueuePanel @edit-message="restoreQueuedMessage" :key="`queue:${activeTaskId}`" :task-id="activeTaskId" :visible="paneVisible" :class="contentWidthClass" class="mx-auto mb-2" />
+        <AgentComposer ref="composer" :mobile="mobile" :key="activeTaskId" :task-id="task.id" :running="activity.busy || stoppingTasks" :blocked-reason="sendBlockedReason" :control="agentControl" :control-loading="controlLoading" :settings-loading="settingsLoading" :draft-content="draftContent" :on-submit="submitPrompt" :on-settings-change="updateAgentSettings" @cancel="stopAllTasks" @draft-change="saveTaskDraft" />
       </footer>
       <TaskTerminal v-if="terminalOpen && !drawerMode" :key="task.id" :task-id="task.id" :terminal-id="selectedTerminalId" @close="terminalOpen = false" />
     </template>

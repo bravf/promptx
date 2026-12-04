@@ -17,7 +17,6 @@ const props = defineProps({
   taskId: { type: String, required: true },
   mobile: { type: Boolean, default: false },
   running: { type: Boolean, default: false },
-  sending: { type: Boolean, default: false },
   blockedReason: { type: String, default: '' },
   control: { type: Object, default: null },
   controlLoading: { type: Boolean, default: false },
@@ -39,7 +38,7 @@ const preview = ref(null)
 const uploading = computed(() => attachments.value.some((item) => item.status === 'uploading'))
 const sendDisabled = computed(() => {
   const hasContent = Boolean(text.value.trim()) || attachments.value.some((item) => item.status === 'ready')
-  return !hasContent || uploading.value || submitting.value || props.sending || Boolean(props.blockedReason)
+  return !hasContent || uploading.value || submitting.value || Boolean(props.blockedReason)
 })
 const contextUsage = computed(() => props.control?.contextUsage || null)
 const contextPercentage = computed(() => Math.max(0, Math.min(100, Number(contextUsage.value?.percentage || 0))))
@@ -80,7 +79,9 @@ function resizeTextarea() {
 }
 
 function releaseAttachment(item) {
-  item.controller?.abort()
+  const controller = item.controller
+  item.controller = null
+  controller?.abort()
   if (item.objectUrl) URL.revokeObjectURL(item.objectUrl)
 }
 
@@ -106,6 +107,8 @@ function emitDraftChange() {
 
 function restoreDraft(content = []) {
   if (!Array.isArray(content)) return
+  attachments.value.forEach(releaseAttachment)
+  preview.value = null
   const textBlock = content.find((item) => item.type === 'text')
   text.value = textBlock?.text || ''
   attachments.value = content
@@ -116,10 +119,14 @@ function restoreDraft(content = []) {
       objectUrl: '',
       status: 'ready',
       error: '',
-      asset: item,
+      asset: { ...item, id: item.assetId },
       controller: null,
     }))
-  nextTick(resizeTextarea)
+  nextTick(() => {
+    resizeTextarea()
+    textarea.value?.focus()
+    emitDraftChange()
+  })
 }
 
 function removeAttachment(item) {
@@ -259,6 +266,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', resizeTextarea)
   attachments.value.forEach(releaseAttachment)
 })
+defineExpose({ restoreDraft })
 </script>
 
 <template>
@@ -349,7 +357,7 @@ onBeforeUnmount(() => {
         </div>
         <PxIconButton v-if="running" class="h-8 w-8" label="停止" @click="emit('cancel')"><PhStopCircle class="h-4 w-4" /></PxIconButton>
         <PxIconButton class="composer-send-button h-8 w-8" :label="blockedReason || (running ? '加入待发队列' : '发送')" :disabled="sendDisabled" @click="submit">
-          <PhCircleNotch v-if="submitting || sending" class="h-4 w-4 animate-spin" />
+          <PhCircleNotch v-if="submitting" class="h-4 w-4 animate-spin" />
           <PhPaperPlaneTilt v-else class="h-4 w-4" />
         </PxIconButton>
       </div>
