@@ -36,6 +36,7 @@ export const AgentSessionSchema = z.object({
   taskId: z.string().min(1),
   projectId: z.string().min(1),
   providerId: z.string().min(1),
+  providerSessionId: z.string().optional(),
   title: z.string(),
   lifecycle: AgentLifecycleSchema,
   modelId: z.string(),
@@ -126,6 +127,9 @@ export const TurnStatusSchema = z.enum(['queued', 'running', 'completed', 'faile
 export const AgentTurnSchema = z.object({
   id: z.string().min(1),
   agentSessionId: z.string().min(1),
+  providerSessionId: z.string().optional(),
+  providerId: z.string().optional(),
+  deliveryState: z.enum(['pending', 'accepted', 'rejected', 'uncertain']).optional(),
   clientMessageId: z.string().min(1),
   providerPromptId: z.string(),
   nativeTurnId: z.string(),
@@ -138,4 +142,20 @@ export const AgentTurnSchema = z.object({
   createdAt: z.string(),
   startedAt: z.string().nullable(),
   finishedAt: z.string().nullable(),
+})
+
+// 待发消息独立于 Turn，实际投递时才创建执行轮次。
+export const QueueMessageInputSchema = z.object({
+  clientMessageId: z.string().trim().min(1).max(160),
+  content: z.array(PromptContentBlockSchema).min(1).max(20),
+})
+export const QueueMessageEditSchema = z.object({
+  revision: z.number().int().positive(),
+  content: z.array(PromptContentBlockSchema).min(1).max(20),
+})
+export const QueueStateInputSchema = z.object({ paused: z.boolean() })
+export const ProviderHandoffInputSchema = z.object({
+  providerId: z.string().trim().min(1),
+  clientMessageId: z.string().trim().min(1).max(160),
+  text: z.string().trim().min(1).max(100000),
 })

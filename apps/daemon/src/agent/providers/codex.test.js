@@ -34,6 +34,37 @@ function createRuntime(handler) {
   return { runtime, getRpc: () => rpc }
 }
 
+test('Codex 账户额度走原生 RPC，不加载或创建会话', async () => {
+  const { runtime, getRpc } = createRuntime(async method => {
+    if (method === 'initialize') return {}
+    if (method === 'model/list') return { data: [] }
+    if (method === 'account/rateLimits/read') return { rateLimits: { primary: { usedPercent: 15, windowDurationMins: 300 } } }
+    assert.fail(`不应调用 ${method}`)
+  })
+  try {
+    assert.equal((await runtime.readQuota()).windows[0].usedPercent, 15)
+    assert.deepEqual(getRpc().calls.map(call => call.method), ['initialize', 'model/list', 'account/rateLimits/read'])
+  } finally { runtime.close() }
+})
+
+test('Codex 单轮 tokens 按累计差值计算，不混入旧会话和子任务用量', () => {
+  const runtime = new CodexRuntime({ cwd: '/tmp', nativeHandle: { threadId: 'main' } })
+  const results = []
+  runtime.on('turnCompleted', event => results.push(event.usage))
+  runtime.tokenTotals = { inputTokens: 100, outputTokens: 20, cachedInputTokens: 30 }
+  runtime.onNotification({ method: 'turn/started', params: { threadId: 'main', turn: { id: 'turn' } } })
+  runtime.onNotification({ method: 'thread/tokenUsage/updated', params: { threadId: 'child', tokenUsage: { total: { inputTokens: 9999, outputTokens: 9999 } } } })
+  runtime.onNotification({ method: 'thread/tokenUsage/updated', params: { threadId: 'main', tokenUsage: {
+    total: { inputTokens: 160, outputTokens: 50, cachedInputTokens: 40 }, last: { totalTokens: 200 }, modelContextWindow: 1000,
+  } } })
+  runtime.onNotification({ method: 'turn/completed', params: { threadId: 'main', turn: { id: 'turn', status: 'completed' } } })
+  assert.deepEqual(results, [{ inputTokens: 60, outputTokens: 30, cachedInputTokens: 10 }])
+  runtime.onNotification({ method: 'turn/started', params: { threadId: 'main', turn: { id: 'empty' } } })
+  runtime.onNotification({ method: 'turn/completed', params: { threadId: 'main', turn: { id: 'empty', status: 'completed' } } })
+  assert.deepEqual(results[1], {})
+  runtime.close()
+})
+
 test('读取 Codex 控制状态不会抢占 thread writer', async () => {
   const { runtime, getRpc } = createRuntime(async (method) => {
     if (method === 'initialize') return {}

@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import { resolveExistingDirectory } from '../paths/canonicalPath.js'
+import { canonicalPathKey, resolveExistingDirectory } from '../paths/canonicalPath.js'
 import { reconcileEnvironment } from './environmentReconcile.js'
 import { removeWorktree, worktreeRemovalRisk } from './worktreeService.js'
 
@@ -61,6 +61,9 @@ export class EnvironmentService {
       throw serviceError('worktree_not_owned', 'PromptX 只能清理自己创建的 Worktree。')
     }
     if (current.environment.status === 'removed') return current.environment
+    const shared = this.repository.listEnvironments().some(environment => environment.id !== current.environment.id
+      && environment.status !== 'removed' && canonicalPathKey(environment.cwd) === canonicalPathKey(current.environment.cwd))
+    if (shared) throw serviceError('worktree_in_use', '其他会话仍引用此执行目录，请先删除或重新绑定这些会话。')
     return this.agentManager.runExclusive(current.agent.id, async () => {
       let risk = { dirty: false, files: [], unpushedCommits: 0 }
       if (fs.existsSync(current.environment.cwd)) risk = await worktreeRemovalRisk(current.environment)

@@ -23,6 +23,7 @@ function mapAgent(row) {
     taskId: row.task_id,
     projectId: row.project_id,
     providerId: row.provider_id,
+    providerSessionId: row.active_provider_session_id || row.provider_session_id || row.id,
     title: row.title,
     lifecycle: row.lifecycle,
     modelId: row.model_id,
@@ -49,8 +50,11 @@ function mapTurn(row) {
   return {
     id: row.id,
     agentSessionId: row.agent_session_id,
+    providerSessionId: row.provider_session_id || row.agent_session_id,
+    providerId: row.provider_id || '',
     taskId: row.task_id,
     clientMessageId: row.client_message_id,
+    deliveryState: row.delivery_state || 'accepted',
     providerPromptId: row.provider_prompt_id,
     nativeTurnId: row.native_turn_id,
     historyState: row.history_state,
@@ -149,6 +153,11 @@ export function createRepository(db) {
       error.code = 'TIMELINE_SYNC_STALE'
       throw error
     }
+    const currentProvider = db.prepare('SELECT active_provider_session_id FROM agent_sessions WHERE task_id = ?').get(taskId)
+    const providerSessionId = input.providerSessionId || currentProvider.active_provider_session_id
+    if (currentProvider.active_provider_session_id !== providerSessionId) throw Object.assign(new Error('Provider 已切换，丢弃旧历史。'), { code: 'HISTORY_SESSION_STALE' })
+    const providerSession = db.prepare('SELECT start_seq FROM provider_sessions WHERE id = ?').get(providerSessionId)
+    const startSeq = providerSession?.start_seq || 1
     const turnIds = new Map()
     let updatedTurns = 0
     if (input.mode === 'rebuild') {
@@ -164,15 +173,15 @@ export function createRepository(db) {
         ? mapTurn(db.prepare('SELECT * FROM agent_turns WHERE id = ? AND task_id = ?').get(turn.localTurnId, taskId))
         : null
       if (!current) current = mapTurn(db.prepare(
-        'SELECT * FROM agent_turns WHERE task_id = ? AND provider_prompt_id = ?',
-      ).get(taskId, turn.providerPromptId || turn.sourceTurnId))
+        'SELECT * FROM agent_turns WHERE task_id = ? AND provider_session_id = ? AND provider_prompt_id = ?',
+      ).get(taskId, providerSessionId, turn.providerPromptId || turn.sourceTurnId))
       if (!current && turn.runtimeTurnId) current = mapTurn(db.prepare(
-        'SELECT * FROM agent_turns WHERE task_id = ? AND native_turn_id = ?',
-      ).get(taskId, turn.runtimeTurnId))
+        'SELECT * FROM agent_turns WHERE task_id = ? AND provider_session_id = ? AND native_turn_id = ?',
+      ).get(taskId, providerSessionId, turn.runtimeTurnId))
       if (!current && turn.clientMessageId) {
         current = mapTurn(db.prepare(
-          'SELECT * FROM agent_turns WHERE task_id = ? AND client_message_id = ?',
-        ).get(taskId, turn.clientMessageId))
+          'SELECT * FROM agent_turns WHERE task_id = ? AND provider_session_id = ? AND client_message_id = ?',
+        ).get(taskId, providerSessionId, turn.clientMessageId))
       }
       if (!current) {
         const id = randomUUID()
@@ -184,7 +193,7 @@ export function createRepository(db) {
           id,
           taskId,
           taskId,
-          turn.clientMessageId || `provider:${input.providerId}:${turn.sourceTurnId}`,
+          turn.clientMessageId && !db.prepare('SELECT 1 FROM agent_turns WHERE task_id = ? AND client_message_id = ?').get(taskId, turn.clientMessageId) ? turn.clientMessageId : `provider:${providerSessionId}:${turn.sourceTurnId}`,
           turn.providerPromptId || turn.sourceTurnId,
           turn.runtimeTurnId || '',
           turn.status || 'completed',
@@ -196,6 +205,7 @@ export function createRepository(db) {
           turn.startedAt || null,
           turn.finishedAt || null,
         )
+        db.prepare('UPDATE agent_turns SET provider_session_id = ?, provider_id = ? WHERE id = ?').run(providerSessionId, input.providerId, id)
         current = mapTurn(db.prepare('SELECT * FROM agent_turns WHERE id = ?').get(id))
       } else {
         const terminalStatus = ['completed', 'failed', 'canceled'].includes(turn.status) ? turn.status : current.status
@@ -238,9 +248,9 @@ export function createRepository(db) {
     let epoch = agent.timeline_epoch
     let nextSeq = Number(agent.timeline_next_seq)
     if (input.mode === 'rebuild') {
-      db.prepare('DELETE FROM agent_timeline_rows WHERE task_id = ?').run(taskId)
+      db.prepare('DELETE FROM agent_timeline_rows WHERE task_id = ? AND seq >= ?').run(taskId, startSeq)
       epoch = randomUUID()
-      nextSeq = 1
+      nextSeq = startSeq
     }
 
     const inserted = []
@@ -316,6 +326,7 @@ export function createRepository(db) {
       JSON.stringify(input.manifest || {}),
       syncedAt,
     )
+    db.prepare('UPDATE provider_sessions SET sync_state_json = ? WHERE id = ?').run(JSON.stringify({ providerId: input.providerId, sourceId: input.sourceId, manifest: input.manifest || {}, syncedAt }), providerSessionId)
     // 对账发生时间不是会话活动时间；只使用 Provider 明确提供的业务时间。
     const activityTimes = [
       ...(input.turns || []).flatMap(turn => [turn.startedAt, turn.finishedAt]),
@@ -418,7 +429,7 @@ export function createRepository(db) {
     },
     deleteEnvironment(id) { return db.prepare('DELETE FROM execution_environments WHERE id = ?').run(id).changes > 0 },
     createTask(input) {
-      const id = randomUUID()
+      const id = input.id || randomUUID()
       const now = nowIso()
       db.prepare(`INSERT INTO tasks
         (id, project_id, environment_id, title, lifecycle, timeline_epoch, created_at, updated_at, last_active_at)
@@ -519,11 +530,14 @@ export function createRepository(db) {
         VALUES (?, ?, ?, 'ready', ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(id, taskId, input.providerId, input.modelId || '', input.modeId || '', JSON.stringify(input.providerConfig || {}),
           JSON.stringify(capabilities), JSON.stringify(handle), handle.threadId || handle.sessionId || null, now, now)
+      db.prepare('UPDATE agent_sessions SET active_provider_session_id = ? WHERE id = ?').run(id, id)
+      db.prepare('INSERT INTO provider_sessions (id, agent_id, provider_id, created_at) VALUES (?, ?, ?, ?)').run(id, id, input.providerId, now)
+      this.updateAgent(id)
       return this.getAgent(id)
     },
     findAgentByProviderHandle(providerId, handle = {}) {
       const source = providerId === 'codex' ? handle.threadId : handle.sessionId
-      return source ? mapAgent(db.prepare(`${AGENT_SELECT} WHERE a.provider_id = ? AND a.native_source_id = ?`).get(providerId, source)) : null
+      return source ? mapAgent(db.prepare(`${AGENT_SELECT} WHERE a.id IN (SELECT agent_id FROM provider_sessions WHERE provider_id = ? AND native_source_id = ?)`).get(providerId, source)) : null
     },
     getAgentContextUsage(id) {
       return parseJson(db.prepare('SELECT context_usage_json FROM agent_sessions WHERE id = ?').get(id)?.context_usage_json, null)
@@ -535,12 +549,16 @@ export function createRepository(db) {
       const current = this.getAgent(id)
       if (!current) return null
       const next = { ...current, ...patch, updatedAt: nowIso() }
-      db.prepare(`UPDATE agent_sessions SET lifecycle = ?, model_id = ?, mode_id = ?, config_json = ?,
+      db.prepare(`UPDATE agent_sessions SET provider_id = ?, active_provider_session_id = ?, lifecycle = ?, model_id = ?, mode_id = ?, config_json = ?,
         capabilities_json = ?, native_handle_json = ?, native_source_id = ?, last_error = ?, updated_at = ?,
         requires_attention = ?, attention_reason = ?, attention_at = ? WHERE id = ?`)
-        .run(next.lifecycle, next.modelId, next.modeId, JSON.stringify(next.config || {}), JSON.stringify(next.capabilities || {}),
+        .run(next.providerId, next.providerSessionId, next.lifecycle, next.modelId, next.modeId, JSON.stringify(next.config || {}), JSON.stringify(next.capabilities || {}),
           JSON.stringify(next.nativeHandle || {}), next.nativeHandle?.threadId || next.nativeHandle?.sessionId || null,
           next.lastError || '', next.updatedAt, next.requiresAttention ? 1 : 0, next.attentionReason || null, next.attentionAt || null, id)
+      db.prepare("UPDATE provider_sessions SET provider_id = ?, native_source_id = ?, data_json = json_set(?, '$.forkTurnIds', json_extract(data_json, '$.forkTurnIds')) WHERE id = ?")
+        .run(next.providerId, next.nativeHandle?.threadId || next.nativeHandle?.sessionId || null,
+          JSON.stringify({ nativeHandle: next.nativeHandle, modelId: next.modelId, modeId: next.modeId, config: next.config, capabilities: next.capabilities,
+            contextUsage: this.getAgentContextUsage(id) }), next.providerSessionId)
       return this.getAgent(id)
     },
     clearAgentAttention(id) {
@@ -548,7 +566,7 @@ export function createRepository(db) {
     },
     upsertProviderTask(agentId, task) {
       const previous = db.prepare('SELECT data_json FROM provider_tasks WHERE agent_id = ? AND native_id = ?').get(agentId, task.id)
-      const next = { ...parseJson(previous?.data_json), ...task, updatedAt: nowIso() }
+      const next = { ...parseJson(previous?.data_json), providerSessionId: this.getAgent(agentId)?.providerSessionId, ...task, updatedAt: nowIso() }
       db.prepare('INSERT INTO provider_tasks (agent_id, native_id, data_json) VALUES (?, ?, ?) ON CONFLICT(agent_id, native_id) DO UPDATE SET data_json = excluded.data_json')
         .run(agentId, task.id, JSON.stringify(next))
       return next
@@ -558,6 +576,123 @@ export function createRepository(db) {
       return mapTurn(db.prepare('SELECT * FROM agent_turns WHERE task_id = ? AND client_message_id = ?').get(taskId, clientMessageId))
     },
     hasTurns(taskId) { return Boolean(db.prepare('SELECT 1 FROM agent_turns WHERE task_id = ? LIMIT 1').get(taskId)) },
+    getProviderSession(id) {
+      const row = db.prepare('SELECT * FROM provider_sessions WHERE id = ?').get(id)
+      return row ? { id: row.id, agentId: row.agent_id, providerId: row.provider_id, nativeSourceId: row.native_source_id,
+        data: parseJson(row.data_json), pendingContext: parseJson(row.pending_context_json, null), startSeq: row.start_seq,
+        createdAt: row.created_at, endedAt: row.ended_at } : null
+    },
+    listProviderSessions(agentId) {
+      return db.prepare('SELECT id FROM provider_sessions WHERE agent_id = ? ORDER BY rowid').all(agentId).map(row => this.getProviderSession(row.id))
+    },
+    getProviderSwitch(taskId, clientMessageId) {
+      const row = db.prepare('SELECT * FROM provider_switches WHERE task_id = ? AND client_message_id = ?').get(taskId, clientMessageId)
+      return row ? { ...row, request: parseJson(row.request_json) } : null
+    },
+    commitProviderSwitch(agentId, input) {
+      return db.transaction(() => {
+        const agent = this.getAgent(agentId)
+        if (agent.providerSessionId !== input.fromSessionId) throw Object.assign(new Error('当前 Provider 已变化。'), { statusCode: 409 })
+        const now = nowIso()
+        const marker = insertTimeline(agent.taskId, null, { type: 'provider_switch', fromProvider: agent.providerId,
+          toProvider: input.providerId, fromSessionId: agent.providerSessionId, toSessionId: input.id, text: `已从 ${agent.providerId} 切换到 ${input.providerId}`, context: input.context.summary })
+        db.prepare('UPDATE provider_sessions SET ended_at = ? WHERE id = ?').run(now, agent.providerSessionId)
+        db.prepare(`INSERT INTO provider_sessions (id, agent_id, provider_id, pending_context_json, start_seq, created_at)
+          VALUES (?, ?, ?, ?, ?, ?)`).run(input.id, agentId, input.providerId, JSON.stringify(input.context), marker.seq + 1, now)
+        db.prepare(`INSERT INTO provider_switches VALUES (?, ?, ?, ?, ?, ?)`).run(agent.taskId, input.clientMessageId, agent.providerSessionId, input.id, JSON.stringify(input.request), now)
+        this.saveAgentContextUsage(agentId, null)
+        const next = this.updateAgent(agentId, { providerId: input.providerId, providerSessionId: input.id, nativeHandle: input.nativeHandle,
+          modelId: input.modelId || '', modeId: '', config: input.config || {}, capabilities: input.capabilities || {}, lifecycle: 'ready',
+          lastError: '', requiresAttention: false, attentionReason: null, attentionAt: null })
+        return { agent: next, marker }
+      })()
+    },
+    confirmTurnDelivery(turn) {
+      return db.transaction(() => {
+        const updated = this.updateTurn(turn.id, { deliveryState: 'accepted' })
+        this.markProviderContextDelivered(turn.providerSessionId)
+        db.prepare("UPDATE pending_messages SET status = 'sent', error_message = '' WHERE task_id = ? AND client_message_id = ? AND status != 'sent'").run(turn.taskId, turn.clientMessageId)
+        return updated
+      })()
+    },
+    markProviderContextDelivered(sessionId) {
+      db.prepare("UPDATE provider_sessions SET pending_context_json = json_set(pending_context_json, '$.delivered', json('true')) WHERE id = ? AND pending_context_json IS NOT NULL").run(sessionId)
+    },
+    resetUnacceptedTurn(turnId) {
+      db.transaction(() => {
+        const turn = this.getTurn(turnId)
+        if (!turn || turn.historyState === 'confirmed') throw new Error('不能重置已确认的轮次。')
+        db.prepare('DELETE FROM agent_timeline_rows WHERE task_id = ? AND turn_id = ?').run(turn.taskId, turn.id)
+        db.prepare('DELETE FROM agent_turns WHERE id = ?').run(turn.id)
+        db.prepare('UPDATE tasks SET timeline_epoch = ? WHERE id = ?').run(randomUUID(), turn.taskId)
+      })()
+    },
+    getForkReceipt(taskId, requestId) {
+      const row = db.prepare('SELECT * FROM native_fork_receipts WHERE source_task_id = ? AND client_request_id = ?').get(taskId, requestId)
+      return row && { epoch: row.source_epoch, seq: row.source_seq, ...JSON.parse(row.result_json) }
+    },
+    beginNativeFork(taskId, input) {
+      db.prepare("INSERT INTO native_fork_receipts VALUES (?, ?, ?, ?, '{}')").run(taskId, input.clientRequestId, input.epoch, input.seq)
+    },
+    deleteForkReceipt(taskId, requestId) {
+      db.prepare('DELETE FROM native_fork_receipts WHERE source_task_id = ? AND client_request_id = ?').run(taskId, requestId)
+    },
+    recordForkReceipt(taskId, input, receipt) {
+      db.prepare('INSERT INTO native_fork_receipts VALUES (?, ?, ?, ?, ?) ON CONFLICT(source_task_id, client_request_id) DO UPDATE SET result_json = excluded.result_json').run(taskId, input.clientRequestId, input.epoch, input.seq, JSON.stringify(receipt))
+    },
+    findTaskFork(sourceTaskId, clientRequestId) {
+      return db.prepare('SELECT * FROM task_forks WHERE source_task_id = ? AND client_request_id = ?').get(sourceTaskId, clientRequestId) || null
+    },
+    saveTaskFork(sourceTaskId, input, targetTaskId) {
+      db.prepare('INSERT INTO task_forks VALUES (?, ?, ?, ?, ?, ?)').run(sourceTaskId, input.clientRequestId, targetTaskId, input.epoch, input.seq, nowIso())
+      db.prepare('DELETE FROM native_fork_receipts WHERE source_task_id = ? AND client_request_id = ?').run(sourceTaskId, input.clientRequestId)
+    },
+    copyForkHistory(taskId, { rows, turns, inheritedTurnIds, sourceTitle }) {
+      const agent = this.getTaskAgent(taskId)
+      const byId = new Map(turns.map(turn => [turn.id, turn]))
+      const copiedTurns = new Map()
+      const inheritedSessions = new Map()
+      for (const row of rows) {
+        if (row.turnId && !copiedTurns.has(row.turnId)) {
+          const source = byId.get(row.turnId)
+          if (!source) throw new Error('分支历史的轮次不存在。')
+          const sourceSessionKey = source.providerSessionId || source.agentSessionId
+          if (!inheritedSessions.has(sourceSessionKey)) {
+            const id = randomUUID()
+            const original = this.getProviderSession(sourceSessionKey)
+            const now = nowIso()
+            db.prepare(`INSERT INTO provider_sessions (id, agent_id, provider_id, data_json, created_at, ended_at)
+              VALUES (?, ?, ?, ?, ?, ?)`).run(id, agent.id, source.providerId || agent.providerId,
+                JSON.stringify({ inherited: true, nativeHandle: original?.data.nativeHandle, modelId: original?.data.modelId || '', config: original?.data.config || {} }), now, now)
+            inheritedSessions.set(sourceSessionKey, id)
+          }
+          const copied = this.createTurn(taskId, `fork:${source.id}`)
+          this.updateTurn(copied.id, { status: ['completed', 'failed', 'canceled'].includes(source.status) ? source.status : 'completed',
+            nativeTurnId: source.nativeTurnId, providerPromptId: source.providerPromptId, startedAt: source.startedAt, finishedAt: source.finishedAt || row.timestamp, deliveryState: 'accepted', historyState: 'confirmed' })
+          db.prepare('UPDATE agent_turns SET provider_id = ?, provider_session_id = ? WHERE id = ?').run(source.providerId || agent.providerId, inheritedSessions.get(sourceSessionKey), copied.id)
+          copiedTurns.set(row.turnId, copied)
+        }
+        const turn = row.turnId ? copiedTurns.get(row.turnId) : null
+        const item = structuredClone(row.item)
+        if (item.type === 'user_message' && turn) item.clientMessageId = turn.clientMessageId
+        if (item.type === 'interaction_request' && item.status === 'pending') { item.status = 'expired'; item.message = '这是原会话的问题，不能在分支中继续回答。' }
+        insertTimeline(taskId, turn?.id, item, { timestamp: row.timestamp })
+      }
+      const marker = insertTimeline(taskId, null, { type: 'system_notice', code: 'conversation_fork', text: `从“${sourceTitle}”的选定回复分支到此会话` })
+      db.prepare("UPDATE provider_sessions SET start_seq = ?, data_json = json_set(data_json, '$.forkTurnIds', json(?)) WHERE id = ?")
+        .run(marker.seq + 1, JSON.stringify(inheritedTurnIds), agent.providerSessionId)
+    },
+    findHandoff(taskId, clientMessageId) {
+      const row = db.prepare('SELECT target_task_id FROM provider_handoffs WHERE source_task_id = ? AND client_message_id = ?').get(taskId, clientMessageId)
+      const task = row && this.getTask(row.target_task_id)
+      return task ? { task, environment: this.getEnvironment(task.environmentId), agent: this.getTaskAgent(task.id) } : null
+    },
+    saveHandoff(taskId, clientMessageId, targetTaskId) {
+      db.prepare('INSERT INTO provider_handoffs VALUES (?, ?, ?)').run(taskId, clientMessageId, targetTaskId)
+    },
+    listAllTaskTurns(taskId) {
+      return db.prepare('SELECT * FROM agent_turns WHERE task_id = ? ORDER BY created_at DESC, rowid DESC').all(taskId).map(mapTurn)
+    },
     listTurns(taskId, limit = 100) {
       return db.prepare('SELECT * FROM agent_turns WHERE task_id = ? ORDER BY created_at DESC LIMIT ?').all(taskId, limit).map(mapTurn)
     },
@@ -568,16 +703,18 @@ export function createRepository(db) {
       db.prepare(`INSERT INTO agent_turns (id, task_id, agent_session_id, client_message_id, status, created_at)
         VALUES (?, ?, (SELECT id FROM agent_sessions WHERE task_id = ?), ?, 'queued', ?)`)
         .run(id, taskId, taskId, clientMessageId, nowIso())
+      const agent = this.getTaskAgent(taskId)
+      db.prepare("UPDATE agent_turns SET provider_session_id = ?, provider_id = ?, delivery_state = 'pending' WHERE id = ?").run(agent.providerSessionId, agent.providerId, id)
       return this.getTurn(id)
     },
     updateTurn(id, patch = {}) {
       const current = this.getTurn(id)
       if (!current) return null
       const next = { ...current, ...patch }
-      db.prepare(`UPDATE agent_turns SET provider_prompt_id = ?, native_turn_id = ?, status = ?,
+      db.prepare(`UPDATE agent_turns SET delivery_state = ?, provider_prompt_id = ?, native_turn_id = ?, status = ?,
         history_state = ?, history_confirmed_at = ?, history_last_checked_at = ?, error_message = ?,
         usage_json = ?, started_at = ?, finished_at = ? WHERE id = ?`)
-        .run(next.providerPromptId || '', next.nativeTurnId || '', next.status, next.historyState || 'pending',
+        .run(next.deliveryState, next.providerPromptId || '', next.nativeTurnId || '', next.status, next.historyState || 'pending',
           next.historyConfirmedAt || null, next.historyLastCheckedAt || null, next.errorMessage || '',
           JSON.stringify(next.usage || {}), next.startedAt || null, next.finishedAt || null, id)
       return this.getTurn(id)
@@ -608,6 +745,10 @@ export function createRepository(db) {
       return db.prepare("SELECT * FROM agent_timeline_rows WHERE task_id = ? AND item_type = 'interaction_request' ORDER BY seq").all(taskId).map(mapTimelineRow)
     },
     getTimelineSyncState(taskId) {
+      const active = this.getTaskAgent(taskId)
+      const saved = active && db.prepare('SELECT sync_state_json FROM provider_sessions WHERE id = ?').get(active.providerSessionId)
+      if (saved?.sync_state_json) return parseJson(saved.sync_state_json, null)
+      if (active?.providerSessionId !== active?.id) return null
       const row = db.prepare('SELECT * FROM agent_timeline_sync_state WHERE task_id = ?').get(taskId)
       return row ? { providerId: row.provider_id, sourceId: row.source_id, manifest: parseJson(row.manifest_json), syncedAt: row.synced_at } : null
     },

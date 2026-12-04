@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import Database from 'better-sqlite3'
 
-export const DATABASE_VERSION = 11
+export const DATABASE_VERSION = 16
 
 export function resolveDaemonPaths() {
   const homeDir = path.resolve(process.env.PROMPTX_HOME || path.join(os.homedir(), '.promptx'))
@@ -52,6 +52,32 @@ export function openDatabase(databasePath = resolveDaemonPaths().databasePath) {
       if (!columns.has('process_identity')) db.exec("ALTER TABLE managed_services ADD COLUMN process_identity TEXT NOT NULL DEFAULT ''")
       db.pragma('user_version = 11')
       version = 11
+    })()
+    if (hasTables && version === 11 && db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'agent_sessions'").get()) db.transaction(() => {
+      createMessageQueue(db)
+      db.pragma('user_version = 12')
+      version = 12
+    })()
+    if (hasTables && version === 12 && db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'agent_sessions'").get()) db.transaction(() => {
+      createProviderSessions(db)
+      db.pragma('user_version = 13')
+      version = 13
+    })()
+    // 部分开发中的 v13 已落库，但尚无投递确认字段；必须使用新的版本显式升级。
+    if (hasTables && version === 13 && db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'agent_sessions'").get()) db.transaction(() => {
+      migrateDeliveryState(db)
+      db.pragma('user_version = 14')
+      version = 14
+    })()
+    if (hasTables && version === 14 && db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'tasks'").get()) db.transaction(() => {
+      createTaskForks(db)
+      db.pragma('user_version = 15')
+      version = 15
+    })()
+    if (hasTables && version === 15 && db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'task_forks'").get()) db.transaction(() => {
+      createForkReceipts(db)
+      db.pragma('user_version = 16')
+      version = 16
     })()
     if (hasTables && version !== DATABASE_VERSION) {
       const error = new Error('数据库模型已更新，不支持旧数据。请停止服务后运行 pnpm data:reset，再重新启动。')
@@ -150,6 +176,10 @@ export function openDatabase(databasePath = resolveDaemonPaths().databasePath) {
           provider_id TEXT NOT NULL, source_id TEXT NOT NULL, manifest_json TEXT NOT NULL DEFAULT '{}', synced_at TEXT NOT NULL
         );
       `)
+      createMessageQueue(db)
+      createProviderSessions(db)
+      createTaskForks(db)
+      createForkReceipts(db)
       db.pragma(`user_version = ${DATABASE_VERSION}`)
     })()
     db.exec(`CREATE INDEX IF NOT EXISTS idx_timeline_tool_call
@@ -160,4 +190,89 @@ export function openDatabase(databasePath = resolveDaemonPaths().databasePath) {
     db.close()
     throw error
   }
+}
+
+function createMessageQueue(db) {
+  db.exec(`CREATE TABLE IF NOT EXISTS provider_handoffs (
+    source_task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    client_message_id TEXT NOT NULL,
+    target_task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    PRIMARY KEY(source_task_id, client_message_id)
+  );
+  CREATE TABLE IF NOT EXISTS message_queue_state (
+    task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+    paused INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE IF NOT EXISTS pending_messages (
+    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE, task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    client_message_id TEXT NOT NULL, content_json TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('queued', 'dispatching', 'failed', 'sent')),
+    error_message TEXT NOT NULL DEFAULT '', revision INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+    UNIQUE(task_id, client_message_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_pending_messages_task ON pending_messages(task_id, sequence) WHERE status != 'sent';
+  CREATE INDEX IF NOT EXISTS idx_pending_messages_dispatch ON pending_messages(task_id) WHERE status = 'queued';`)
+}
+
+function createProviderSessions(db) {
+  db.exec(`CREATE TABLE IF NOT EXISTS provider_sessions (
+    id TEXT PRIMARY KEY, agent_id TEXT NOT NULL REFERENCES agent_sessions(id) ON DELETE CASCADE,
+    provider_id TEXT NOT NULL, native_source_id TEXT, data_json TEXT NOT NULL DEFAULT '{}',
+    sync_state_json TEXT, pending_context_json TEXT, start_seq INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL, ended_at TEXT
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_provider_session_source ON provider_sessions(provider_id, native_source_id) WHERE native_source_id IS NOT NULL;
+  CREATE TABLE IF NOT EXISTS provider_switches (
+    task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, client_message_id TEXT NOT NULL,
+    from_session_id TEXT NOT NULL REFERENCES provider_sessions(id), to_session_id TEXT NOT NULL REFERENCES provider_sessions(id),
+    request_json TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(task_id, client_message_id)
+  );`)
+  const agentColumns = new Set(db.pragma('table_info(agent_sessions)').map(column => column.name))
+  if (!agentColumns.has('active_provider_session_id')) db.exec("ALTER TABLE agent_sessions ADD COLUMN active_provider_session_id TEXT NOT NULL DEFAULT ''")
+  const turnColumns = new Set(db.pragma('table_info(agent_turns)').map(column => column.name))
+  if (!turnColumns.has('provider_session_id')) db.exec("ALTER TABLE agent_turns ADD COLUMN provider_session_id TEXT NOT NULL DEFAULT ''")
+  migrateDeliveryState(db)
+  if (!turnColumns.has('provider_id')) db.exec("ALTER TABLE agent_turns ADD COLUMN provider_id TEXT NOT NULL DEFAULT ''")
+  db.exec(`UPDATE agent_sessions SET active_provider_session_id = id WHERE active_provider_session_id = '';
+    INSERT OR IGNORE INTO provider_sessions (id, agent_id, provider_id, native_source_id, data_json, sync_state_json, created_at)
+    SELECT a.active_provider_session_id, a.id, a.provider_id, a.native_source_id,
+      json_object('nativeHandle', json(a.native_handle_json), 'modelId', a.model_id, 'config', json(a.config_json), 'contextUsage', json(a.context_usage_json)),
+      (SELECT json_object('providerId', s.provider_id, 'sourceId', s.source_id, 'manifest', json(s.manifest_json), 'syncedAt', s.synced_at)
+        FROM agent_timeline_sync_state s WHERE s.task_id = a.task_id), a.created_at FROM agent_sessions a;
+    UPDATE agent_turns SET provider_session_id = agent_session_id WHERE provider_session_id = '';
+    UPDATE agent_turns SET provider_id = (SELECT provider_id FROM agent_sessions WHERE id = agent_session_id) WHERE provider_id = '';
+    DROP INDEX IF EXISTS idx_turns_provider_prompt;
+    CREATE UNIQUE INDEX idx_turns_provider_prompt ON agent_turns(task_id, provider_session_id, provider_prompt_id) WHERE provider_prompt_id != '';
+    CREATE INDEX IF NOT EXISTS idx_turns_provider_session ON agent_turns(task_id, provider_session_id);`)
+}
+
+function migrateDeliveryState(db) {
+  const columns = new Set(db.pragma('table_info(agent_turns)').map(column => column.name))
+  if (columns.has('delivery_state')) return
+  db.exec("ALTER TABLE agent_turns ADD COLUMN delivery_state TEXT NOT NULL DEFAULT 'accepted'")
+  // 旧模型没有 Provider 接收确认；执行中及投递中记录不能猜成已接收。
+  db.exec(`UPDATE agent_turns SET delivery_state = 'uncertain' WHERE status IN ('queued', 'running')
+    OR EXISTS (SELECT 1 FROM pending_messages q WHERE q.task_id = agent_turns.task_id
+      AND q.client_message_id = agent_turns.client_message_id AND q.status = 'dispatching')`)
+}
+
+function createTaskForks(db) {
+  db.exec(`CREATE TABLE IF NOT EXISTS task_forks (
+    source_task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+    client_request_id TEXT NOT NULL,
+    target_task_id TEXT NOT NULL UNIQUE REFERENCES tasks(id) ON DELETE CASCADE,
+    source_epoch TEXT NOT NULL, source_seq INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(source_task_id, client_request_id)
+  )`)
+}
+
+function createForkReceipts(db) {
+  db.exec(`CREATE TABLE IF NOT EXISTS native_fork_receipts (
+    source_task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    client_request_id TEXT NOT NULL, source_epoch TEXT NOT NULL, source_seq INTEGER NOT NULL,
+    result_json TEXT NOT NULL, PRIMARY KEY(source_task_id, client_request_id)
+  )`)
 }

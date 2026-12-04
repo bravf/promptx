@@ -2,6 +2,7 @@ import { ToolDetailStore } from '../timeline/toolDetailStore.js'
 import {
   CreateProjectInputSchema,
   CreateTaskInputSchema,
+  ForkTaskInputSchema,
   CreateTurnInputSchema,
   GitCommitInputSchema,
   GitMergeInputSchema,
@@ -13,6 +14,7 @@ import {
   UpdateProjectInputSchema,
   TaskEventSubscriptionsSchema,
   InteractionResponseSchema,
+  QueueMessageInputSchema, QueueMessageEditSchema, QueueStateInputSchema, ProviderHandoffInputSchema,
 } from '../../../../packages/protocol/src/index.js'
 import { DATABASE_VERSION } from '../db/database.js'
 import fs from 'node:fs'
@@ -132,7 +134,7 @@ async function resolveProjectInput(input) {
 
 export function registerRoutes(app, context) {
   const { repository, timelineStore, providerRegistry, agentManager, sessionImport, eventHub, assetsDir, corsPolicy,
-    directoryPicker, taskLifecycle, environmentService, gitDelivery } = context
+    directoryPicker, taskLifecycle, environmentService, gitDelivery, messageQueue, usageService, providerSwitch, conversationFork } = context
   const toolDetailStore = new ToolDetailStore(repository)
   let directoryPickerOpen = false
 
@@ -331,6 +333,50 @@ export function registerRoutes(app, context) {
       ? agentManager.updateSettings(agent.id, UpdateAgentSettingsInputSchema.parse(request.body))
       : reply.code(404).send({ error: 'agent_not_found' })
   })
+  app.get('/api/v2/tasks/:taskId/queue', async (request, reply) => {
+    if (!repository.getTask(request.params.taskId)) return reply.code(404).send({ error: 'task_not_found' })
+    return { queue: messageQueue.snapshot(request.params.taskId) }
+  })
+  app.post('/api/v2/tasks/:taskId/queue', async (request, reply) => {
+    const message = messageQueue.enqueue(request.params.taskId, QueueMessageInputSchema.parse(request.body))
+    reply.code(202)
+    return { message, queue: messageQueue.snapshot(request.params.taskId) }
+  })
+  app.patch('/api/v2/tasks/:taskId/queue', async request => {
+    messageQueue.context(request.params.taskId)
+    return { queue: messageQueue.pause(request.params.taskId, QueueStateInputSchema.parse(request.body).paused) }
+  })
+  app.patch('/api/v2/tasks/:taskId/queue/:messageId', async request => ({
+    queue: messageQueue.edit(request.params.taskId, request.params.messageId, QueueMessageEditSchema.parse(request.body)),
+  }))
+  app.delete('/api/v2/tasks/:taskId/queue/:messageId', async request => ({
+    queue: messageQueue.remove(request.params.taskId, request.params.messageId),
+  }))
+  app.get('/api/v2/tasks/:taskId/usage', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store')
+    const agent = repository.getTaskAgent(request.params.taskId)
+    return agent ? { usage: await usageService.read(agent, { forceRefresh: request.query.refresh === '1' }) } : reply.code(404).send({ error: 'task_not_found' })
+  })
+  app.post('/api/v2/tasks/:taskId/fork', async (request, reply) => {
+    const result = await conversationFork.fork(request.params.taskId, ForkTaskInputSchema.parse(request.body))
+    return reply.code(201).send(result)
+  })
+  app.get('/api/v2/tasks/:taskId/provider-switch', async request => providerSwitch.preview(request.params.taskId))
+  app.post('/api/v2/tasks/:taskId/provider-switch', async (request, reply) => {
+    const result = await providerSwitch.switch(request.params.taskId, ProviderHandoffInputSchema.parse(request.body))
+    return reply.code(202).send(result)
+  })
+  // 兼容首版交接入口，语义统一为保持会话身份的 Provider 切换。
+  app.get('/api/v2/tasks/:taskId/handoff', async request => providerSwitch.preview(request.params.taskId))
+  app.post('/api/v2/tasks/:taskId/handoff', async (request, reply) => {
+    const result = await providerSwitch.switch(request.params.taskId, ProviderHandoffInputSchema.parse(request.body))
+    return reply.code(202).send(result)
+  })
+  app.get('/api/v2/tasks/:taskId/provider-sessions', async (request, reply) => {
+    const agent = repository.getTaskAgent(request.params.taskId)
+    if (!agent) return reply.code(404).send({ error: 'task_not_found' })
+    return { sessions: repository.listProviderSessions(agent.id).map(({ id, providerId, startSeq, createdAt, endedAt }) => ({ id, providerId, startSeq, createdAt, endedAt })) }
+  })
   app.get('/api/v2/tasks/:taskId/turns', async (request, reply) => {
     if (!repository.getTask(request.params.taskId)) return reply.code(404).send({ error: 'task_not_found' })
     const requested = Number(request.query.limit || 300)
@@ -357,6 +403,7 @@ export function registerRoutes(app, context) {
   })
   app.post('/api/v2/tasks/:taskId/cancel', async (request, reply) => {
     const agent = repository.getTaskAgent(request.params.taskId)
+    if (agent) messageQueue.pause(agent.taskId, true)
     return agent ? { canceled: await agentManager.cancel(agent.id, { all: request.body?.all === true }) } : reply.code(404).send({ error: 'agent_not_found' })
   })
   app.post('/api/v2/tasks/:taskId/attention/clear', async (request, reply) => {
@@ -613,6 +660,7 @@ export function registerRoutes(app, context) {
           write({ type: 'timeline-synced', sync: { status: 'current', turns: repository.listTurns(subscription.taskId, 1000) } })
           const control = agentManager.controlStates.get(agent.id)
           if (control) write({ type: 'control', control })
+          write({ type: 'queue', queue: messageQueue.snapshot(subscription.taskId) })
           write({ type: 'interactions', requests: agentManager.getPendingInteractions(agent.id) })
           write({ type: 'services', services: agentManager.terminalService?.listServices(subscription.taskId) || [] })
           void agentManager.syncTimeline(agent.id).catch(error => request.log.warn(error, 'Timeline 重连同步失败'))
@@ -627,6 +675,7 @@ export function registerRoutes(app, context) {
     const { raw, unsubscribes } = initializeSse(request, reply, corsPolicy)
     unsubscribes.push(eventHub.subscribe(agent.id, (event) => sseWrite(raw, presentEvent(event))))
     try {
+      sseWrite(raw, { type: 'queue', queue: messageQueue.snapshot(request.params.taskId) })
       sseWrite(raw, { type: 'interactions', requests: agentManager.getPendingInteractions(agent.id) })
       sseWrite(raw, { type: 'services', services: agentManager.terminalService?.listServices(request.params.taskId) || [] })
       const cursor = parseCursor(request.headers['last-event-id'] || request.query.cursor)

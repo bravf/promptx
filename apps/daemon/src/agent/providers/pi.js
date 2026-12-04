@@ -119,6 +119,11 @@ export class PiRuntime extends EventEmitter {
       this.messageId = randomUUID()
     } else if (event.type === 'message_end' && event.message?.role === 'assistant') {
       this.lastAssistant = event.message
+      const usage = event.message.usage || {}
+      for (const key of ['input', 'output', 'cacheRead', 'cacheWrite']) {
+        if (Number.isFinite(usage[key]) && usage[key] >= 0) this.turnUsage[key] = (this.turnUsage[key] || 0) + usage[key]
+      }
+      if (Number.isFinite(usage.cost?.total) && usage.cost.total >= 0) this.turnUsage.cost = { total: (this.turnUsage.cost?.total || 0) + usage.cost.total }
     } else if (event.type.startsWith('tool_execution_')) {
       const previous = this.tools.get(event.toolCallId)
       const item = {
@@ -145,7 +150,7 @@ export class PiRuntime extends EventEmitter {
     this.interactions.expire()
     if (this.cancelRequested || this.lastAssistant?.stopReason === 'aborted') this.emit('turnCanceled', { runId })
     else if (error || this.lastAssistant?.stopReason === 'error') this.emit('turnFailed', Object.assign(error || new Error(this.lastAssistant.errorMessage || 'Pi 模型请求失败。'), { runId }))
-    else this.emit('turnCompleted', { runId, usage: this.lastAssistant?.usage || {} })
+    else this.emit('turnCompleted', { runId, usage: this.turnUsage || {} })
   }
 
   async refreshControls() {
@@ -194,6 +199,7 @@ export class PiRuntime extends EventEmitter {
     const images = await Promise.all(content.filter(block => block.type === 'image').map(async block => ({ type: 'image', mimeType: block.mimeType, data: await imageBase64(block) })))
     this.tools.clear()
     this.lastAssistant = null
+    this.turnUsage = {}
     this.messageId = randomUUID()
     this.cancelRequested = false
     this.activeRunId = clientMessageId
@@ -202,7 +208,7 @@ export class PiRuntime extends EventEmitter {
       const ack = await this.request('prompt', { message, ...(images.length ? { images } : {}) })
       if (ack?.disposition === 'handled' || ack?.agentInvoked === false) this.finishTurn()
     } catch (error) { this.finishTurn(error); throw error }
-    return { nativeTurnId: clientMessageId }
+    return { nativeTurnId: clientMessageId, deliveryAccepted: true }
   }
 
   handleInteraction(event) {
@@ -260,6 +266,35 @@ export class PiRuntime extends EventEmitter {
 
 export const piProvider = {
   id: 'pi', label: 'Pi',
+  async forkSession({ cwd, nativeHandle, reply, beforeNativeFork }) {
+    if (!nativeHandle.sessionFile) throw new Error('缺少 Pi 原生会话文件。')
+    const runtime = new PiRuntime({ cwd, nativeHandle })
+    try {
+      await runtime.connect()
+      if (runtime.sessionId !== nativeHandle.sessionId) throw new Error('Pi 加载了其他会话。')
+      const history = await runtime.readHistorySnapshot({})
+      const index = history.turns?.findIndex(turn => {
+        const answer = turn.items.findLast(({ item }) => item.type === 'assistant_message')?.item
+        return answer?.messageId === reply.messageId && answer.text === reply.text
+      })
+      if (!(index >= 0)) throw new Error('无法定位该回复在 Pi 会话树中的位置。')
+      const next = history.turns[index + 1]
+      beforeNativeFork?.()
+      const result = next
+        ? await runtime.request('fork', { entryId: next.sourceTurnId })
+        : await runtime.request('clone')
+      if (result.cancelled) throw new Error('Pi 已取消分支。')
+      const { sessionId, sessionFile } = await runtime.request('get_state')
+      if (!sessionId || !sessionFile || sessionId === nativeHandle.sessionId) throw new Error('Pi 没有返回独立的分支会话。')
+      const child = readPiHistorySnapshot({ sessionId, sessionFile })
+      if (child.turns?.length !== index + 1 || child.turns.at(-1).sourceTurnId !== history.turns[index].sourceTurnId) {
+        throw new Error('Pi 分支的历史与选定轮次不一致。')
+      }
+      return { nativeHandle: { sessionId, sessionFile }, inheritedTurnIds: child.turns.map(turn => turn.sourceTurnId) }
+    } finally {
+      runtime.close()
+    }
+  },
   capabilities: { resume: true, cancel: true, images: true, models: true, reasoningEffort: true, contextUsage: true },
   listHistorySessions(projects, options) { return listPiHistorySessions(projects, options) },
   createImportOptions(session) {

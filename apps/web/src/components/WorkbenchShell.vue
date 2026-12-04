@@ -76,6 +76,7 @@ function handleVisualizationHistoryPop(event) {
   if (event.state?.promptxVisualization === visualizationHistoryId) return
   visualizationPreview.value = null; visualizationHistoryId = ''
 }
+provide('openForkSession', async taskId => { await refreshProjects(); await selectTask(taskId, { navigate: true }) })
 provide('timelineVisible', computed(() => !isMobile.value || mobileView.value === 'timeline'))
 const dialog = ref('')
 const importSessions = ref([])

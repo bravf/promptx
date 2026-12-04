@@ -39,7 +39,7 @@ const preview = ref(null)
 const uploading = computed(() => attachments.value.some((item) => item.status === 'uploading'))
 const sendDisabled = computed(() => {
   const hasContent = Boolean(text.value.trim()) || attachments.value.some((item) => item.status === 'ready')
-  return !hasContent || uploading.value || submitting.value || props.sending || props.running || Boolean(props.blockedReason)
+  return !hasContent || uploading.value || submitting.value || props.sending || Boolean(props.blockedReason)
 })
 const contextUsage = computed(() => props.control?.contextUsage || null)
 const contextPercentage = computed(() => Math.max(0, Math.min(100, Number(contextUsage.value?.percentage || 0))))
@@ -348,7 +348,7 @@ onBeforeUnmount(() => {
           </svg>
         </div>
         <PxIconButton v-if="running" class="h-8 w-8" label="停止" @click="emit('cancel')"><PhStopCircle class="h-4 w-4" /></PxIconButton>
-        <PxIconButton v-else class="composer-send-button h-8 w-8" :label="blockedReason || '发送'" :disabled="sendDisabled" @click="submit">
+        <PxIconButton class="composer-send-button h-8 w-8" :label="blockedReason || (running ? '加入待发队列' : '发送')" :disabled="sendDisabled" @click="submit">
           <PhCircleNotch v-if="submitting || sending" class="h-4 w-4 animate-spin" />
           <PhPaperPlaneTilt v-else class="h-4 w-4" />
         </PxIconButton>

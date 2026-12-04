@@ -123,6 +123,7 @@ export function mapGrokHistorySnapshot(sessionId, content, revision = '', { base
       turn = {
         sourceTurnId,
         providerPromptId: meta.promptId || sourceTurnId,
+        ...(Number.isSafeInteger(meta.promptIndex) ? { promptIndex: meta.promptIndex } : {}),
         startOffset: offset,
         status: 'running',
         startedAt: timestamp,

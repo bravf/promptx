@@ -1,3 +1,4 @@
+import { codexQuota } from '../usage.js'
 import { codexToolStatus } from '../../../../../packages/protocol/src/toolDetails.js'
 import { BackgroundTasks, taskStatus } from './backgroundTasks.js'
 import { PendingInteractions } from './pendingInteractions.js'
@@ -122,6 +123,9 @@ export class CodexRuntime extends EventEmitter {
     this.connected = false
     this.connectPromise = null
     this.threadId = nativeHandle.threadId || ''
+    this.tokenTotals = this.threadId ? null : { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 }
+    this.turnTokenBaseline = null
+    this.turnUsageObserved = false
     this.threadLoaded = false
     this.turnId = ''
     this.backgroundTasks = new BackgroundTasks(this)
@@ -132,6 +136,11 @@ export class CodexRuntime extends EventEmitter {
     this.messagePhases = new Map()
     this.messageTextSeen = new Set()
     this.controlState = createControlState({ requestedModelId: modelId, requestedReasoningEffort: this.reasoningEffort })
+  }
+
+  async readQuota() {
+    await this.connect()
+    return codexQuota(await this.rpc.request('account/rateLimits/read', {}))
   }
 
   async connect() {
@@ -213,6 +222,7 @@ export class CodexRuntime extends EventEmitter {
     const result = await readCodexContextUsage(file, this.contextUsageFile === file ? this.contextUsageRevision : '')
     this.contextUsageFile = file
     this.contextUsageRevision = result.revision
+    if (result.totals) this.tokenTotals = { inputTokens: result.totals.input_tokens, outputTokens: result.totals.output_tokens, cachedInputTokens: result.totals.cached_input_tokens }
     const previous = this.controlState.contextUsage
     if (!result.usage || (previous && Date.parse(previous.updatedAt) >= Date.parse(result.usage.updatedAt))) return
     this.controlState = { ...this.controlState, contextUsage: result.usage }
@@ -257,7 +267,9 @@ export class CodexRuntime extends EventEmitter {
     } else {
       result = await this.rpc.request('thread/start', params)
     }
+    if (result.thread?.id && result.thread.id !== this.threadId) this.tokenTotals = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 }
     this.threadId = result.thread?.id || result.threadId || this.threadId
+    await this.refreshContextUsageFromHistory(result.thread?.path)
     this.threadLoaded = true
     this.emit('handle', { threadId: this.threadId })
   }
@@ -285,6 +297,8 @@ export class CodexRuntime extends EventEmitter {
 
   async startTurn(content, clientMessageId) {
     await this.prepareTurn()
+    this.turnTokenBaseline = this.tokenTotals ? { ...this.tokenTotals } : null
+    this.turnUsageObserved = false
     this.messagePhases.clear()
     this.messageTextSeen.clear()
     const input = buildCodexInput(content)
@@ -301,7 +315,7 @@ export class CodexRuntime extends EventEmitter {
     })
     } finally { this.pendingUserStart = false }
     this.turnId = result.turn?.id || result.turnId || ''
-    return { nativeTurnId: this.turnId }
+    return { nativeTurnId: this.turnId, deliveryAccepted: true }
   }
 
   onRequest(message) {
@@ -396,9 +410,11 @@ export class CodexRuntime extends EventEmitter {
       }
       return
     }
+    if (method === 'account/rateLimits/updated') { this.emit('quota', { kind: 'codex', data: params }); return }
     if (method === 'thread/tokenUsage/updated') {
       if (params.threadId !== this.threadId) return
       const usage = params.tokenUsage || {}
+      if (usage.total) { this.tokenTotals = usage.total; this.turnUsageObserved = true }
       if (!Number.isFinite(usage.last?.totalTokens) || !Number.isFinite(usage.modelContextWindow) || usage.modelContextWindow <= 0) return
       this.controlState = {
         ...this.controlState,
@@ -446,6 +462,7 @@ export class CodexRuntime extends EventEmitter {
       return
     }
     if (method === 'turn/started') {
+      if (!this.pendingUserStart) { this.turnTokenBaseline = this.tokenTotals ? { ...this.tokenTotals } : null; this.turnUsageObserved = false }
       this.turnId = params.turn?.id || this.turnId
       this.emit('turnStarted', { nativeTurnId: this.turnId, autonomous: !this.pendingUserStart })
       return
@@ -456,7 +473,14 @@ export class CodexRuntime extends EventEmitter {
       const status = params.turn?.status
       if (status === 'failed') this.emit('turnFailed', Object.assign(new Error(params.turn?.error?.message || 'Codex Turn 失败'), { nativeTurnId }))
       else if (status === 'interrupted') this.emit('turnCanceled', { nativeTurnId })
-      else this.emit('turnCompleted', { nativeTurnId, usage: params.turn?.usage || {} })
+      else {
+        const usage = {}
+        if (this.turnUsageObserved && this.turnTokenBaseline && this.tokenTotals) for (const key of ['inputTokens', 'outputTokens', 'cachedInputTokens']) {
+          const before = this.turnTokenBaseline[key], after = this.tokenTotals[key]
+          if (Number.isFinite(before) && Number.isFinite(after) && after >= before) usage[key] = after - before
+        }
+        this.emit('turnCompleted', { nativeTurnId, usage: params.turn?.usage || usage })
+      }
     }
   }
 
@@ -498,6 +522,36 @@ export class CodexRuntime extends EventEmitter {
 export const codexProvider = {
   id: 'codex',
   listHistorySessions: listCodexHistorySessions,
+  async forkSession({ cwd, nativeHandle, modelId, turn, reply, beforeNativeFork }) {
+    const runtime = new CodexRuntime({ cwd, nativeHandle, modelId })
+    try {
+      const history = await runtime.readHistorySnapshot({})
+      const index = history.turns?.findIndex(entry =>
+        [turn.nativeTurnId, turn.providerPromptId].includes(entry.sourceTurnId)
+        || entry.items.some(({ item }) => item.type === 'assistant_message' && item.messageId === reply.messageId))
+      const target = history.turns?.[index]
+      const answer = target?.items.findLast(({ item }) => item.type === 'assistant_message')?.item
+      if (!answer || answer.text !== reply.text || (answer.messageId !== reply.messageId
+        && ![turn.nativeTurnId, turn.providerPromptId].includes(target.sourceTurnId))) {
+        throw new Error('无法将该回复定位到 Codex 原生轮次的末尾。')
+      }
+      beforeNativeFork?.()
+      const { thread } = await runtime.rpc.request('thread/fork', {
+        threadId: nativeHandle.threadId, lastTurnId: target.sourceTurnId, cwd,
+        ...(modelId ? { model: modelId } : {}), excludeTurns: true,
+      })
+      if (!thread?.id || thread.id === nativeHandle.threadId) throw new Error('Codex 没有返回独立的分支会话。')
+      runtime.threadId = thread.id
+      const child = await runtime.readHistorySnapshot({})
+      // 较旧的 CLI 可能忽略 lastTurnId；验证截断结果再绑定新会话。
+      if (child.turns?.length !== index + 1 || child.turns.at(-1).items.findLast(({ item }) => item.type === 'assistant_message')?.item.text !== reply.text) {
+        throw new Error('Codex 未在选定轮次截断，请升级 Codex CLI 后重试。')
+      }
+      return { nativeHandle: { threadId: thread.id }, inheritedTurnIds: child.turns.map(entry => entry.sourceTurnId) }
+    } finally {
+      runtime.close()
+    }
+  },
   label: 'Codex',
   capabilities: { backgroundTasks: true, backgroundTaskDetails: true, stopBackgroundTasks: true, autonomousTurns: true, resume: true, cancel: true, images: true, models: true, reasoningEffort: true, contextUsage: true },
   createRuntime(options) {

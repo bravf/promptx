@@ -1,3 +1,4 @@
+import { scopeProviderTask } from './providerContext.js'
 import { withTimeout } from '../runtime/processControl.js'
 import { randomUUID } from 'node:crypto'
 import { TimelineCoalescer } from '../timeline/timelineCoalescer.js'
@@ -14,6 +15,7 @@ function nowIso() {
 
 export class AgentManager {
   constructor({ repository, timelineStore, providerRegistry, eventHub, assetsDir, serviceTools, terminalService }) {
+    this.closed = false
     this.repository = repository
     this.timelineStore = timelineStore
     this.providerRegistry = providerRegistry
@@ -39,14 +41,15 @@ export class AgentManager {
       getRuntime: (agent) => this.getRuntime(agent),
       getActiveTurnId: (agentId) => this.activeTurns.get(agentId)?.id || '',
       onSynced: agentId => this.publishInteractions(agentId),
+      canSync: agentId => !this.exclusiveOperations.has(agentId),
     })
   }
 
   reconcileBackgroundTaskOwnership(agent) {
-    const tasks = this.repository.getAgent(agent.id)?.backgroundTasks || []
+    const tasks = (this.repository.getAgent(agent.id)?.backgroundTasks || []).filter(task => (task.providerSessionId || agent.id) === (agent.providerSessionId || agent.id))
     if (!tasks.length) return
     if (!this.toolOwnerSessions.has(agent.id)) {
-      for (const row of this.repository.listTimelineRows(agent.taskId)) if (row.item.type === 'tool_call') this.toolOwners.set(`${agent.id}:${row.item.callId}`, row.turnId || null)
+      for (const row of this.repository.listTimelineRows(agent.taskId)) if (row.seq >= (this.repository.getProviderSession?.(agent.providerSessionId)?.startSeq || 1) && row.item.type === 'tool_call') this.toolOwners.set(`${agent.id}:${row.item.callId}`, row.turnId || null)
       this.toolOwnerSessions.add(agent.id)
     }
     const callTurns = new Map(tasks.map(task => [task.callId, this.toolOwners.get(`${agent.id}:${task.callId}`)]))
@@ -79,6 +82,7 @@ export class AgentManager {
   }
 
   getRuntime(agent) {
+    if (this.closed) throw new Error('Daemon 正在停止。')
     let runtime = this.runtimes.get(agent.id)
     if (runtime) return runtime
     const task = this.repository.getTask(agent.taskId)
@@ -94,16 +98,21 @@ export class AgentManager {
       config: agent.config,
       serviceMcp,
     }) } catch (error) { serviceMcp?.release(); throw error }
+    return this.attachRuntime(agent, runtime, serviceMcp)
+  }
+
+  attachRuntime(agent, runtime, serviceMcp) {
     if (serviceMcp) {
       const close = runtime.close.bind(runtime)
       runtime.close = (...args) => { serviceMcp.release(); return close(...args) }
       runtime.once('runtimeExit', serviceMcp.release)
     }
-    runtime.on('handle', (nativeHandle) => this.repository.updateAgent(agent.id, {
-      nativeHandle,
-      lifecycle: this.activeTurns.has(agent.id) ? 'running' : 'ready',
-    }))
+    runtime.on('handle', (nativeHandle) => {
+      if (this.runtimes.get(agent.id) !== runtime) return
+      this.repository.updateAgent(agent.id, { nativeHandle, lifecycle: this.activeTurns.has(agent.id) ? 'running' : 'ready' })
+    })
     runtime.on('providerConfig', (providerConfig) => {
+      if (this.runtimes.get(agent.id) !== runtime) return
       const current = this.repository.getAgent(agent.id)
       if (current) this.repository.updateAgent(agent.id, { config: { ...current.config, ...providerConfig } })
     })
@@ -112,7 +121,11 @@ export class AgentManager {
       const next = this.rememberControlState(agent.id, control)
       this.eventHub.publish(agent.id, { type: 'control', control: next })
     })
+    runtime.on('quota', event => {
+      if (this.runtimes.get(agent.id) === runtime) void this.usageService?.observe(this.repository.getAgent(agent.id), event).catch(() => {})
+    })
     runtime.on('capabilities', (capabilities) => {
+      if (this.runtimes.get(agent.id) !== runtime) return
       if (this.repository.getAgent(agent.id)) this.repository.updateAgent(agent.id, { capabilities })
     })
     runtime.on('interaction', (item) => {
@@ -132,9 +145,10 @@ export class AgentManager {
       this.commitTimeline({ agentId: agent.id, turnId: this.activeTurns.get(agent.id)?.id, item })
       this.publishInteractions(agent.id)
     })
-    runtime.on('backgroundTask', (task) => {
+    runtime.on('backgroundTask', (rawTask) => {
       if (this.runtimes.get(agent.id) !== runtime) return
-      const tasks = this.repository.getAgent(agent.id)?.backgroundTasks || []
+      const task = scopeProviderTask(agent, rawTask)
+      const tasks = (this.repository.getAgent(agent.id)?.backgroundTasks || []).filter(task => (task.providerSessionId || agent.id) === (agent.providerSessionId || agent.id))
       const previous = tasks.find(item => item.id === task.id)
       const workflowOwner = task.workflowId && tasks.find(item => item.workflowId === task.workflowId && item.originTurnId)
       this.repository.upsertProviderTask(agent.id, { ...task, originTurnId: previous?.originTurnId || workflowOwner?.originTurnId || (agent.providerId !== 'claude' || task.parentCallId === null ? this.activeTurns.get(agent.id)?.id : null) || null })
@@ -156,7 +170,7 @@ export class AgentManager {
       const turn = this.activeTurns.get(agent.id)
       if (item.type === 'tool_call' && item.callId) {
         if (!this.toolOwnerSessions.has(agent.id)) {
-          for (const row of this.repository.listTimelineRows(agent.taskId)) if (row.item.type === 'tool_call') this.toolOwners.set(`${agent.id}:${row.item.callId}`, row.turnId || null)
+          for (const row of this.repository.listTimelineRows(agent.taskId)) if (row.seq >= (this.repository.getProviderSession?.(agent.providerSessionId)?.startSeq || 1) && row.item.type === 'tool_call') this.toolOwners.set(`${agent.id}:${row.item.callId}`, row.turnId || null)
           this.toolOwnerSessions.add(agent.id)
         }
         const key = `${agent.id}:${item.callId}`
@@ -168,6 +182,7 @@ export class AgentManager {
         if (owner !== turn?.id) { this.commitTimeline({ agentId: agent.id, turnId: owner, item }); return }
       }
       if (context.nativeTurnId && turn?.nativeTurnId && context.nativeTurnId !== turn.nativeTurnId) return
+      if (turn && ['assistant_message', 'reasoning'].includes(item.type)) this.confirmDelivery(turn)
       if (turn) this.coalescer.push(agent.id, { agentId: agent.id, turnId: turn.id, item })
       else this.commitTimeline({ agentId: agent.id, turnId: null, item })
     })
@@ -188,6 +203,7 @@ export class AgentManager {
     runtime.on('turnFailed', (error) => this.finish(agent.id, 'failed', { error, nativeTurnId: error.nativeTurnId, runId: error.runId, runtime }))
     runtime.on('turnCanceled', ({ nativeTurnId, runId } = {}) => this.finish(agent.id, 'canceled', { nativeTurnId, runId, runtime }))
     runtime.on('runtimeExit', () => {
+      if (this.closed) return
       if (this.runtimes.get(agent.id) !== runtime) return
       this.runtimes.delete(agent.id)
       if (this.activeTurns.has(agent.id)) this.finish(agent.id, 'failed', { error: new Error('Agent 运行时意外退出。') })
@@ -203,6 +219,7 @@ export class AgentManager {
 
   async runtimeOperation(agentId, runtime, operation, label, timeoutMs = 30_000) {
     try { return await withTimeout(operation, timeoutMs, label) } catch (error) {
+      if (this.closed) throw error
       if (error.code === 'operation_timeout' && this.runtimes.get(agentId) === runtime) {
         this.finish(agentId, 'failed', { error, runtime })
         this.runtimes.delete(agentId)
@@ -214,7 +231,7 @@ export class AgentManager {
 
   getPendingInteractions(agentId) {
     const agent = this.repository.getAgent(agentId)
-    const saved = new Map((this.repository.listInteractionRows?.(agent?.taskId) || []).map(row => [row.item.id, row.item]))
+    const saved = new Map((this.repository.listInteractionRows?.(agent?.taskId) || []).filter(row => !row.turnId || this.repository.getTurn(row.turnId)?.providerSessionId === agent.providerSessionId).map(row => [row.item.id, row.item]))
     return [...(this.runtimes.get(agentId)?.interactions?.requests || []),
       ...[...saved.values()].filter(item => item.delivery === 'async' && item.status === 'pending'),
     ]
@@ -309,6 +326,7 @@ export class AgentManager {
     try {
       runtime = this.getRuntime(agent)
       if (typeof runtime.prepareTurn === 'function') await this.runtimeOperation(agentId, runtime, () => runtime.prepareTurn(), 'Agent 初始化', 90_000)
+      if (this.closed) throw new Error('Daemon 正在停止。')
 
       const currentAgent = this.repository.getAgent(agentId)
       if (!currentAgent) {
@@ -355,10 +373,16 @@ export class AgentManager {
       })
       this.markStarted(agentId)
       try {
-        const result = await runtime.startTurn(providerContent, input.clientMessageId)
+        const context = this.repository.getProviderSession(agent.providerSessionId)?.pendingContext
+        const actualContent = context && !context.delivered ? [{ type: 'text', text: context.text }, ...providerContent] : providerContent
+        const result = await runtime.startTurn(actualContent, input.clientMessageId)
+        if (this.closed) throw new Error('Daemon 正在停止。')
+        if (result?.deliveryAccepted) this.confirmDelivery(this.repository.getTurn(turn.id))
         if (result?.nativeTurnId && this.activeTurns.get(agentId)?.id === turn.id) this.markStarted(agentId, result.nativeTurnId)
         return this.repository.getTurn(turn.id)
       } catch (error) {
+        if (this.closed) throw error
+        this.repository.updateTurn(turn.id, { deliveryState: this.repository.getTurn(turn.id)?.deliveryState === 'accepted' ? 'accepted' : error.deliveryState === 'rejected' ? 'rejected' : 'uncertain' })
         this.finish(agentId, 'failed', { error, runId: input.clientMessageId })
         throw error
       }
@@ -382,23 +406,24 @@ export class AgentManager {
     if (!agent) throw new Error('Agent 不存在。')
     const runtime = this.getRuntime(agent)
     const control = await this.runtimeOperation(agentId, runtime, () => runtime.getControlState(), '读取 Agent 设置', 90_000)
+    if (this.runtimes.get(agentId) !== runtime) throw Object.assign(new Error('Agent 已切换，请刷新设置。'), { statusCode: 409 })
     return this.rememberControlState(agentId, control)
   }
 
   async syncTimeline(agentId, options = {}) {
     const agent = this.repository.getAgent(agentId)
     if (!agent) throw new Error('Agent 不存在。')
+    if (this.exclusiveOperations.has(agentId)) return Promise.resolve({ status: 'busy' })
     return this.timelineSync.sync(agent, options)
   }
 
   async updateSettings(agentId, input) {
+    return this.runExclusive(agentId, () => this.updateSettingsUnlocked(agentId, input))
+  }
+
+  async updateSettingsUnlocked(agentId, input) {
     const agent = this.repository.getAgent(agentId)
     if (!agent) throw new Error('Agent 不存在。')
-    if (this.isBusy(agentId)) {
-      const error = new Error('Agent 运行期间不能切换模型或思考强度。')
-      error.statusCode = 409
-      throw error
-    }
     const control = await this.getControlState(agentId)
     const modelId = input.modelId || agent.modelId || control.currentModelId
     const selectedModel = control.models.find((model) => model.id === modelId)
@@ -461,7 +486,15 @@ export class AgentManager {
     if (this.getPendingInteractions(agentId).length) this.publishInteractions(agentId)
   }
 
+  confirmDelivery(turn) {
+    if (turn.deliveryState === 'accepted') return
+    const accepted = this.repository.confirmTurnDelivery(turn)
+    if (this.activeTurns.get(turn.agentSessionId)?.id === turn.id) this.activeTurns.set(turn.agentSessionId, accepted)
+    this.messageQueue?.publish(turn.taskId)
+  }
+
   finish(agentId, status, { usage = {}, error = null, nativeTurnId = '', runId = '', runtime: sourceRuntime = null } = {}) {
+    if (this.closed) return
     const turn = this.activeTurns.get(agentId)
     if (!turn) return
     if (runId && turn.clientMessageId !== runId) return
@@ -469,6 +502,7 @@ export class AgentManager {
     if (nativeTurnId && turn.nativeTurnId && turn.nativeTurnId !== nativeTurnId) return
     this.runtimes.get(agentId)?.interactions?.expire('任务已结束，这个问题已失效。', id => this.interactionOwners.get(`${agentId}:${id}`) === turn.id)
     this.coalescer.flush(agentId)
+    if (status === 'completed') this.confirmDelivery(turn)
     const message = error?.message || ''
     const updated = this.repository.updateTurn(turn.id, {
       status,
@@ -593,6 +627,8 @@ export class AgentManager {
   }
 
   close(agentId) {
+    const taskId = this.repository.getAgent(agentId)?.taskId
+    if (taskId) this.messageQueue?.pause(taskId, true)
     this.runtimes.get(agentId)?.close()
     this.runtimes.delete(agentId)
     this.controlStates.delete(agentId)
@@ -600,6 +636,7 @@ export class AgentManager {
   }
 
   async shutdown() {
+    this.closed = true
     this.coalescer.flushAll()
     this.toolOwners.clear()
     this.toolOwnerSessions.clear()

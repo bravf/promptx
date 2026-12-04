@@ -47,6 +47,24 @@ function fixture(overrides = {}) {
   }
 }
 
+test('Pi 单轮用量累加工具往返中的全部助手请求，并在新轮次清零', async () => {
+  const { runtime, send } = fixture()
+  const completed = []
+  runtime.on('turnCompleted', event => completed.push(event))
+  try {
+    await runtime.startTurn([{ type: 'text', text: '测试' }], 'usage-1')
+    send({ type: 'message_end', message: { role: 'assistant', usage: { input: 10, output: 2, cacheRead: 5, cost: { total: 0.1 } } } })
+    send({ type: 'message_end', message: { role: 'assistant', usage: { input: 20, output: 3, cacheRead: 8, cost: { total: 0.2 } } } })
+    send({ type: 'agent_settled' })
+    assert.equal(completed[0].usage.input, 30)
+    assert.equal(completed[0].usage.output, 5)
+    assert.ok(Math.abs(completed[0].usage.cost.total - 0.3) < 0.000001)
+    await runtime.startTurn([{ type: 'text', text: '下一轮' }], 'usage-2')
+    send({ type: 'agent_settled' })
+    assert.deepEqual(completed[1].usage, {})
+  } finally { runtime.close() }
+})
+
 test('Pi 从 RPC 获取真实模型、思考档位、上下文和会话路径', async () => {
   const { runtime, launches } = fixture()
   try {

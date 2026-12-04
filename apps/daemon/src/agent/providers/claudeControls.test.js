@@ -75,3 +75,29 @@ test('Claude 模型目录缓存到期后重新查询', async () => {
     second.close()
   }
 })
+
+
+test('Claude 只记录可确定的单轮费用，恢复会话先建立基线', async () => {
+  for (const sessionId of ['', 'existing']) {
+    let release
+    const ready = new Promise(resolve => { release = resolve })
+    const costs = []
+    async function* results() {
+      await ready
+      for (const [i, total] of [0.1, 0.25, 0.02, 0.05].entries()) {
+        runtime.activeRunId = String(i)
+        yield { type: 'result', subtype: 'success', total_cost_usd: total }
+      }
+      runtime.closing = true
+    }
+    const stream = results()
+    stream.supportedModels = async () => []
+    const runtime = new ClaudeRuntime({ cwd: '/tmp', nativeHandle: { sessionId }, queryFactory: () => stream })
+    runtime.on('turnCompleted', ({ usage }) => costs.push(usage.turnCostUsd == null ? null : Math.round(usage.turnCostUsd * 100)))
+    await runtime.connect()
+    release()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(costs, [sessionId ? null : 10, 15, null, 3])
+    runtime.close()
+  }
+})

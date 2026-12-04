@@ -21,8 +21,9 @@ const props = defineProps({
   workspaceCwd: { type: String, default: '' },
   taskId: { type: String, default: '' },
   waiting: { type: Boolean, default: false },
+  forkingSeq: { type: Number, default: 0 },
 })
-const emit = defineEmits(['rendered', 'open-workspace-path'])
+const emit = defineEmits(['rendered', 'open-workspace-path', 'fork'])
 const { userMessagePosition } = useLayoutPreferences()
 
 const expanded = ref(props.running)
@@ -131,7 +132,7 @@ onBeforeUnmount(() => clearInterval(clockTimer))
         <PhRobot class="mt-1 h-4 w-4 shrink-0" />
         <div class="min-w-0 flex-1">
           <TimelineMarkdown :text="entry.item.text" :is-dark="isDark" :streaming="running" :workspace-cwd="workspaceCwd" :task-id="taskId" @rendered="emit('rendered')" @open-workspace-path="emit('open-workspace-path', $event)" />
-          <TimelineMessageMeta :text="entry.item.text" :timestamp="entry.timestamp" />
+          <TimelineMessageMeta :text="entry.item.text" :timestamp="entry.timestamp" :forkable="!running" :forking="forkingSeq === entry.seqEnd" :fork-disabled="forkingSeq !== 0" @fork="emit('fork', entry.seqEnd)" />
         </div>
       </div>
       <div v-else-if="entry.item.type === 'error'" class="error-row ml-7 rounded-sm border px-3 py-2 text-xs">{{ entry.item.message }}</div>

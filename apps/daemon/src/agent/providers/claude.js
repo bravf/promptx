@@ -7,7 +7,7 @@ import { normalizeInteractionQuestions } from '../../../../../packages/protocol/
 import { EventEmitter } from 'node:events'
 import { SERVICE_INSTRUCTIONS } from '../../terminal/serviceTools.js'
 import { IMAGE_DELIVERY_INSTRUCTIONS } from './agentInstructions.js'
-import { query } from '@anthropic-ai/claude-agent-sdk'
+import { forkSession, getSessionMessages, query } from '@anthropic-ai/claude-agent-sdk'
 import { filePromptText, imageBase64 } from '../promptAttachments.js'
 import { createControlState, effortLabel, normalizeContextUsage } from '../controlState.js'
 import { readClaudeHistorySnapshot, listClaudeHistorySessions } from '../history/providers/claudeHistory.js'
@@ -135,6 +135,7 @@ export class ClaudeRuntime extends EventEmitter {
   }
 
   async connectInternal() {
+    this.previousCostUsd = this.sessionId ? null : 0
     const controller = new AbortController()
     const inputQueue = new AsyncMessageQueue()
     this.controller = controller
@@ -248,6 +249,8 @@ export class ClaudeRuntime extends EventEmitter {
   async consume(stream, controller) {
     try {
       for await (const message of stream) {
+        if (this.runningQuery !== stream || this.closing) return
+        if (message.type === 'rate_limit_event') { this.emit('quota', { kind: 'claude', data: message.rate_limit_info }); continue }
         if (message.session_id && message.session_id !== this.sessionId) {
           this.sessionId = message.session_id
           this.emit('handle', { sessionId: this.sessionId })
@@ -276,6 +279,12 @@ export class ClaudeRuntime extends EventEmitter {
           }
         }
         if (message.type === 'result') {
+          const total = message.total_cost_usd
+          const success = message.subtype === 'success' && !message.is_error
+          const valid = Number.isFinite(total) && total >= 0
+          const delta = valid && this.previousCostUsd != null && total >= this.previousCostUsd ? total - this.previousCostUsd : null
+          // 错误结果可能为零；恢复或清空后的第一条不猜测历史费用。
+          this.previousCostUsd = valid && (success || total > 0) ? total : null
           const nativeTurnId = this.activeRunId
           this.activeRunId = null
           if (!nativeTurnId) { this.cancelRequested = false; continue }
@@ -283,7 +292,7 @@ export class ClaudeRuntime extends EventEmitter {
           if (this.cancelRequested) {
             this.cancelRequested = false
             this.emit('turnCanceled', { nativeTurnId })
-          } else if (message.subtype === 'success' && !message.is_error) this.emit('turnCompleted', { nativeTurnId, usage: message.usage || {} })
+          } else if (message.subtype === 'success' && !message.is_error) this.emit('turnCompleted', { nativeTurnId, usage: { ...message.usage, ...(delta !== null ? { turnCostUsd: delta } : {}) } })
           else this.emit('turnFailed', Object.assign(new Error(message.errors?.join('\n') || message.result || 'Claude Turn 失败'), { nativeTurnId }))
         }
       }
@@ -403,6 +412,19 @@ export class ClaudeRuntime extends EventEmitter {
 export const claudeProvider = {
   id: 'claude',
   listHistorySessions: listClaudeHistorySessions,
+  async forkSession({ cwd, nativeHandle, reply, beforeNativeFork }) {
+    const messages = await getSessionMessages(nativeHandle.sessionId, { dir: cwd })
+    const matches = messages.filter(entry => entry.type === 'assistant'
+      && (entry.uuid === reply.messageId || entry.message?.id === reply.messageId)
+      && entry.message?.content?.some(block => block.type === 'text' && block.text === reply.text))
+    if (matches.length !== 1) throw new Error('无法定位这条 Claude 回复的原生消息 UUID。')
+    beforeNativeFork?.()
+    const { sessionId } = await forkSession(nativeHandle.sessionId, { dir: cwd, upToMessageId: matches[0].uuid })
+    if (!sessionId || sessionId === nativeHandle.sessionId) throw new Error('Claude 没有返回独立的分支会话。')
+    const child = readClaudeHistorySnapshot({ cwd, sessionId })
+    if (!child.turns?.length) throw new Error('无法读取 Claude 分支的历史。')
+    return { nativeHandle: { sessionId }, inheritedTurnIds: child.turns.map(turn => turn.sourceTurnId) }
+  },
   label: 'Claude',
   capabilities: { backgroundTasks: true, backgroundTaskDetails: true, stopBackgroundTasks: true, autonomousTurns: true, resume: true, cancel: true, images: true, models: true, reasoningEffort: true, contextUsage: true },
   createRuntime(options) {

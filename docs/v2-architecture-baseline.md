@@ -17,7 +17,7 @@ Project（工作区）
 ```
 
 - Project 对应一个规范化的项目根目录。
-- 同一 Project 可包含多个 Task；每个 Task 绑定一个 Execution Environment 和一个 Agent Session。
+- 同一 Project 可包含多个 Task；每个 Task 绑定一个 Execution Environment 和稳定的 Agent 控制记录，可按时间顺序包含多个 Provider Session，任一时刻只有一个活跃。
 - Turn 表示一次用户提交。
 - Timeline 和附件归属于 Task，是跨 Provider 的规范化历史与实时事件视图。
 
@@ -67,13 +67,15 @@ SQLite 默认位于 `~/.promptx/data/promptx-v2.sqlite`，启用 foreign keys、
 - `projects`：项目根目录、显示名称、默认分支与最近打开时间。
 - `execution_environments`：Task 的执行目录、Worktree、分支、归属和可用状态。
 - `tasks`：会话标题、生命周期、Timeline epoch 和递增序号。
-- `agent_sessions`：Provider、原生句柄、生命周期和模型配置，每个 Task 只能有一个。
+- `agent_sessions`：当前 Provider、原生句柄、生命周期和模型配置，每个 Task 只能有一个稳定控制记录。
+- `provider_sessions`：保存历次原生 Session、配置、上下文和历史对账状态，由 `active_provider_session_id` 选择当前项。
+- `provider_switches`：切换请求去重、原生 Session 关系与第一轮指令。
 - `task_assets`：Task 附件元数据与受控存储路径。
 - `agent_turns`：Task 内的客户端幂等 ID、原生 Turn ID、状态、用量和时间。
 - `agent_timeline_rows`：Task 内递增 seq、标准 item 和可选 Provider message ID。
 - `agent_timeline_sync_state`：Task 的 Provider source、revision manifest 和最近同步时间。
 
-同一 Task 通过 SQLite 唯一索引最多保留一个 `queued` 或 `running` Turn。删除 Project 或 Task 时由外键级联清理业务数据。数据库使用 `user_version` 严格检查模型版本，不迁移旧开发数据；版本不匹配时运行 `pnpm data:reset` 后重新启动。
+同一 Task 通过 SQLite 唯一索引最多保留一个 `queued` 或 `running` Turn，待发消息独立保存在 `pending_messages`。删除 Project 或 Task 时由外键级联清理业务数据。数据库使用 `user_version` 检查模型版本，当前 v16 支持 v7 起的已有增量迁移；更早或不兼容模型仍需手动处理。
 
 ## 5. Provider
 
@@ -102,7 +104,7 @@ queued -> running -> completed
                   -> canceled
 ```
 
-客户端生成 `clientMessageId`，重复提交复用原 Turn。Agent 正在运行时输入框可继续编辑内存草稿，但不能发送第二个 Turn。
+客户端生成 `clientMessageId`，重复提交复用原 Turn。输入框通过持久化队列提交消息，Agent 正在运行或等待后台任务时保留待发消息，空闲后串行创建 Turn。失败、取消和重启中断的运行会暂停队列。详见[会话连续性说明](session-continuity.md)。
 
 Timeline Row 使用 Task 内严格递增的 `seq`。`item.type` 由 `packages/protocol/src/timeline.js` 定义，包括用户消息、思考、助手消息、工具、Todo、系统提示和错误。
 

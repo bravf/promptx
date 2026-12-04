@@ -460,6 +460,7 @@ export function createAcpProvider({
   allowUndeclaredImages = false,
   readHistorySnapshot = null,
   listHistorySessions = null,
+  forkSession,
   emptyResponseText,
   extensionNotification = null,
   extensionRequest = null,
@@ -471,6 +472,7 @@ export function createAcpProvider({
     label,
     capabilities: { ...ACP_CAPABILITIES, ...capabilities, protocol: 'acp' },
     listHistorySessions,
+    ...(forkSession ? { forkSession } : {}),
     createRuntime(options = {}) {
       const runtimeOptions = {
         ...options,

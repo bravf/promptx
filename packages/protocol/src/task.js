@@ -20,3 +20,9 @@ export const GitMergeInputSchema = z.object({
   message: z.string().trim().max(200).optional(),
   archive: z.boolean().default(true),
 })
+
+export const ForkTaskInputSchema = z.object({
+  clientRequestId: z.string().trim().min(1).max(160),
+  epoch: z.string().min(1).max(100),
+  seq: z.number().int().positive(),
+})

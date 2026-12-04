@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { JsonRpcProcess } from '../jsonRpcProcess.js'
 import { taskStatus } from './backgroundTasks.js'
 import { createAcpProvider } from './acp.js'
 import { grokWorkflowForPrompt, grokWorkflowTask } from './grokWorkflow.js'
@@ -82,6 +83,42 @@ export function grokRuntimeExtension(runtime, method, params) {
   }
 }
 
+async function forkGrokSession({ cwd, nativeHandle, modelId, turn, reply, beforeNativeFork }) {
+  const sourceSessionId = nativeHandle.sessionId
+  const source = readGrokHistorySnapshot(sourceSessionId)
+  const ids = [turn.nativeTurnId, turn.providerPromptId].filter(Boolean)
+  const index = source.turns?.findIndex(entry => {
+    const answer = entry.items.findLast(({ item }) => item.type === 'assistant_message')?.item
+    return answer?.text === reply.text && (answer.messageId === reply.messageId
+      || ids.includes(entry.sourceTurnId) || ids.includes(entry.providerPromptId))
+  })
+  const target = source.turns?.[index]
+  if (!Number.isSafeInteger(target?.promptIndex) || target.promptIndex < 0) {
+    throw new Error('无法定位该回复对应的 Grok 原生轮次，请同步会话历史后重试。')
+  }
+  const newSessionId = randomUUID()
+  const rpc = new JsonRpcProcess(process.env.GROK_BIN || 'grok', GROK_ACP_ARGS, { cwd })
+  try {
+    await rpc.request('initialize', { protocolVersion: 1, clientInfo: { name: 'promptx', version: '2.0.0' }, clientCapabilities: {} })
+    beforeNativeFork?.()
+    const result = await rpc.request('_x.ai/session/fork', {
+      sourceSessionId, sourceCwd: cwd, newCwd: cwd, newSessionId,
+      targetPromptIndex: target.promptIndex, ...(modelId ? { newModelId: modelId } : {}),
+    })
+    if (result.newSessionId !== newSessionId || result.parentSessionId !== sourceSessionId) {
+      throw new Error('Grok 返回的分支标识与请求不一致。')
+    }
+    const child = readGrokHistorySnapshot(newSessionId)
+    const lastAnswer = child.turns?.at(-1)?.items.findLast(({ item }) => item.type === 'assistant_message')?.item
+    if (child.turns?.length !== index + 1 || lastAnswer?.text !== reply.text) {
+      throw new Error('Grok 分支的历史与选定回复不一致。')
+    }
+    return { nativeHandle: { sessionId: newSessionId }, inheritedTurnIds: child.turns.map(entry => entry.sourceTurnId) }
+  } finally {
+    rpc.close()
+  }
+}
+
 export const grokProvider = createAcpProvider({
   id: 'grok',
   label: 'Grok',
@@ -95,4 +132,5 @@ export const grokProvider = createAcpProvider({
   runtimeExtension: grokRuntimeExtension,
   readHistorySnapshot: readGrokHistorySnapshot,
   listHistorySessions: listGrokHistorySessions,
+  forkSession: forkGrokSession,
 })

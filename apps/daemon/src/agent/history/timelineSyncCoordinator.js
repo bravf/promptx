@@ -1,3 +1,4 @@
+import { cleanProviderContext, scopeProviderTask } from '../providerContext.js'
 import { resolveBackgroundTaskOwnership } from '../backgroundTaskOwnership.js'
 import { reconcileHistory } from './historyReconciler.js'
 import { materializeHistoryImages } from './historyImages.js'
@@ -15,6 +16,7 @@ export class TimelineSyncCoordinator {
     getRuntime,
     getActiveTurnId,
     onSynced = () => {},
+    canSync = () => true,
     confirmRetryDelays = DEFAULT_CONFIRM_RETRY_DELAYS,
     syncFreshnessMs = DEFAULT_SYNC_FRESHNESS_MS,
   }) {
@@ -25,6 +27,7 @@ export class TimelineSyncCoordinator {
     this.getRuntime = getRuntime
     this.getActiveTurnId = getActiveTurnId
     this.onSynced = onSynced
+    this.canSync = canSync
     this.confirmRetryDelays = confirmRetryDelays
     this.syncFreshnessMs = syncFreshnessMs
     this.operations = new Map()
@@ -76,7 +79,7 @@ export class TimelineSyncCoordinator {
     }
     if (this.closed) return
     const turn = this.repository.getTurn?.(turnId)
-    if (!turn || turn.historyState === 'confirmed') {
+    if (!turn || turn.historyState === 'confirmed' || result?.status === 'stale') {
       this.confirmTimers.delete(key)
       return
     }
@@ -138,21 +141,23 @@ export class TimelineSyncCoordinator {
 
   mergeBackgroundTasks(agent, runtime, tasks = [], toolOwners = []) {
     if (!tasks.length && !toolOwners.length) return
-    const savedTasks = this.repository.getAgent?.(agent.id)?.backgroundTasks || []
-    const turns = this.repository.listTurns(agent.taskId, 10000)
-    const rows = this.repository.listTimelineRows(agent.taskId)
-    const ownership = new Map(toolOwners.map(owner => [owner.callId, owner]))
+    tasks = tasks.map(task => scopeProviderTask(agent, task))
+    const inSession = task => !agent.providerSessionId || (task.providerSessionId || agent.id) === agent.providerSessionId
+    const savedTasks = (this.repository.getAgent?.(agent.id)?.backgroundTasks || []).filter(inSession)
+    const turns = this.repository.listTurns(agent.taskId, 10000).filter(turn => !agent.providerSessionId || turn.providerSessionId === agent.providerSessionId)
+    const rows = this.repository.listTimelineRows(agent.taskId).filter(row => (row.seq || 1) >= (this.repository.getProviderSession?.(agent.providerSessionId)?.startSeq || 1))
+    const ownership = new Map(toolOwners.map(owner => [owner.callId, { ...owner, ...(owner.parentTaskId ? { parentTaskId: scopeProviderTask(agent, { id: owner.parentTaskId }).id } : {}) }]))
     const incoming = new Map(tasks.map(task => [task.id, { ...task, ...ownership.get(task.callId) }]))
     for (const saved of savedTasks) {
       if (!incoming.has(saved.id) && ownership.has(saved.callId)) incoming.set(saved.id, { ...saved, ...ownership.get(saved.callId) })
     }
     for (const task of incoming.values()) {
       const saved = savedTasks.find(item => item.id === task.id)
-      const live = runtime.backgroundTasks?.tasks.get(task.id)
+      const live = runtime.backgroundTasks?.tasks.get(task.nativeId || task.id)
       const call = rows.find(row => row.turnId && row.item.type === 'tool_call' && (
         (task.callId && row.item.callId === task.callId)
-        || row.item.detail?.agentThreadId === task.id
-        || row.item.detail?.receiverThreadIds?.includes(task.id)
+        || row.item.detail?.agentThreadId === (task.nativeId || task.id)
+        || row.item.detail?.receiverThreadIds?.includes(task.nativeId || task.id)
       ))
       const source = turns.find(turn => task.originSourceTurnId && [turn.providerPromptId, turn.nativeTurnId].includes(task.originSourceTurnId))
       const workflowOwner = task.workflowId && savedTasks.find(item => item.workflowId === task.workflowId && item.originTurnId)
@@ -168,7 +173,7 @@ export class TimelineSyncCoordinator {
         && ['interrupted', 'running', 'pending'].includes(task.status)) patch.status = saved.status
       this.repository.upsertProviderTask?.(agent.id, patch)
     }
-    const merged = this.repository.getAgent?.(agent.id)?.backgroundTasks || []
+    const merged = (this.repository.getAgent?.(agent.id)?.backgroundTasks || []).filter(inSession)
     const callTurns = new Map(rows.filter(row => row.item.type === 'tool_call' && row.turnId).map(row => [row.item.callId, row.turnId]))
     for (const task of resolveBackgroundTaskOwnership(merged, callTurns)) {
       const previous = merged.find(item => item.id === task.id)
@@ -178,6 +183,11 @@ export class TimelineSyncCoordinator {
   }
 
   async runOnce(agent, operation) {
+    const isCurrent = () => {
+      const current = this.repository.getAgent?.(agent.id)
+      return !current || !agent.providerSessionId || current.providerSessionId === agent.providerSessionId
+    }
+    if (!isCurrent() || !this.canSync(agent.id)) return { status: 'stale' }
     if (this.getActiveTurnId?.(agent.id)) return this.publishSynced(agent.id, agent.taskId, { status: 'running' })
     const beforeState = this.repository.getTimelineState(agent.taskId)
     const syncState = this.repository.getTimelineSyncState(agent.taskId)
@@ -200,7 +210,9 @@ export class TimelineSyncCoordinator {
       ? Number(syncState.manifest.cursor) || 0
       : 0
     const rawSnapshot = await runtime.readHistorySnapshot({ knownRevision, cursor })
-    const snapshot = rawSnapshot?.status ? rawSnapshot : assertHistorySnapshot(rawSnapshot)
+    if (!isCurrent() || !this.canSync(agent.id)) return { status: 'stale' }
+    const context = this.repository.getProviderSession?.(agent.providerSessionId)?.pendingContext
+    const snapshot = rawSnapshot?.status ? rawSnapshot : cleanProviderContext(assertHistorySnapshot(rawSnapshot), context?.text)
     if (!snapshot || snapshot.status === 'unsupported') {
       return this.publishSynced(agent.id, agent.taskId, { status: 'unsupported' })
     }
@@ -224,15 +236,21 @@ export class TimelineSyncCoordinator {
       throw error
     }
 
+    const providerSession = this.repository.getProviderSession?.(agent.providerSessionId)
+    if (providerSession?.data?.forkTurnIds?.length) {
+      const inherited = new Set(providerSession.data.forkTurnIds)
+      snapshot.turns = snapshot.turns.filter(turn => !inherited.has(turn.sourceTurnId))
+    }
     if (agent.providerId === 'codex') {
       await materializeHistoryImages(snapshot, { taskId: agent.taskId, assetsDir: this.assetsDir, repository: this.repository })
     }
-    const checkedTurnIds = [...operation.checkedTurnIds]
+    const startSeq = providerSession?.startSeq || 1
+    const checkedTurnIds = [...operation.checkedTurnIds].filter(id => !agent.providerSessionId || this.repository.getTurn(id)?.providerSessionId === agent.providerSessionId)
     const plan = reconcileHistory({
       snapshot,
       getAsset: id => this.repository.getAsset(id),
-      localRows: this.repository.listTimelineRows(agent.taskId),
-      localTurns: this.repository.listTurns(agent.taskId, 10000),
+      localRows: this.repository.listTimelineRows(agent.taskId).filter(row => row.seq >= startSeq),
+      localTurns: this.repository.listTurns(agent.taskId, 10000).filter(turn => !agent.providerSessionId || turn.providerSessionId === agent.providerSessionId),
       syncState,
       checkedTurnIds,
     })
@@ -243,6 +261,7 @@ export class TimelineSyncCoordinator {
     const applied = this.repository.applyTimelineSync(agent.taskId, {
       ...plan,
       providerId: agent.providerId,
+      providerSessionId: agent.providerSessionId,
       sourceId: snapshot.sourceId,
       expectedNextSeq: beforeState.nextSeq,
     })

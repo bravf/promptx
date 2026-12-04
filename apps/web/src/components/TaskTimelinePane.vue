@@ -9,6 +9,8 @@ import { createTurnTimingMap, groupedTurnTiming, groupTimelineTurns, isTimelineT
 import { useTheme } from '../composables/useTheme.js'
 import { useLayoutPreferences } from '../composables/useLayoutPreferences.js'
 import AgentComposer from './AgentComposer.vue'
+import SessionActions from './SessionActions.vue'
+import MessageQueuePanel from './MessageQueuePanel.vue'
 const TaskTerminal = defineAsyncComponent(() => import('./TaskTerminal.vue'))
 import PxButton from './PxButton.vue'
 import PxIconButton from './PxIconButton.vue'
@@ -39,6 +41,10 @@ onDeactivated(() => { deactivated.value = true; closeEvents() })
 const parentTimelineVisible = inject('timelineVisible', ref(true))
 provide('timelineVisible', computed(() => paneVisible.value && parentTimelineVisible.value))
 const taskDrafts = new Map()
+const pendingSubmissions = new Map()
+const forkRequests = new Map()
+const forkingSeq = ref(0)
+const openForkSession = inject('openForkSession', null)
 const toolExpansion = reactive(new Map())
 provide('toolExpansion', toolExpansion)
 
@@ -659,9 +665,24 @@ function toggleDrawer(mode) {
   drawerMode.value = drawerMode.value === mode ? null : mode
 }
 
+async function forkReply(seq) {
+  const taskId = activeTaskId.value
+  if (!taskId || forkingSeq.value) return
+  forkingSeq.value = seq
+  error.value = ''
+  const key = `${taskId}:${timelineEpoch.value}:${seq}`
+  if (!forkRequests.has(key)) forkRequests.set(key, crypto.randomUUID())
+  try {
+    const result = await v2Api.forkTask(taskId, { seq, epoch: timelineEpoch.value, clientRequestId: forkRequests.get(key) })
+    emit('changed')
+    if (openForkSession) await openForkSession(result.task.id)
+    forkRequests.delete(key)
+  } catch (cause) { error.value = cause.message }
+  finally { forkingSeq.value = 0 }
+}
+
 async function submitPrompt(content) {
   if (!content.length || !activeTaskId.value) return
-  if (activity.value.busy || stoppingTasks.value) throw new Error('请等待当前任务完成后再发送。')
   // 发送新 prompt 后回到底部，并重新跟随本轮生成内容。
   followingTimeline.value = true
   hasNewTimelineItems.value = false
@@ -669,9 +690,16 @@ async function submitPrompt(content) {
   sending.value = true
   error.value = ''
   try {
-    const result = await v2Api.startTaskTurn(activeTaskId.value, content, crypto.randomUUID())
+    const taskId = activeTaskId.value
+    const contentKey = JSON.stringify(content)
+    let submission = pendingSubmissions.get(taskId)
+    if (!submission || submission.contentKey !== contentKey) {
+      submission = { contentKey, clientMessageId: crypto.randomUUID() }
+      pendingSubmissions.set(taskId, submission)
+    }
+    await v2Api.enqueueMessage(taskId, content, submission.clientMessageId)
+    pendingSubmissions.delete(taskId)
     sendBlockedReason.value = ''
-    upsertTurn(result.turn)
   } catch (cause) {
     if (cause.code === 'codex_thread_active_writer') sendBlockedReason.value = cause.message
     else error.value = cause.message
@@ -761,6 +789,9 @@ watch(paneVisible, async (visible) => {
   loadTaskControl(activeTaskId.value)
   if (followingTimeline.value) scrollToBottom()
 })
+watch(() => props.task?.providerSessionId, (id, previous) => {
+  if (previous && id !== previous) { agentControl.value = null; controlRevision.value = ''; loadTaskControl(activeTaskId.value) }
+})
 watch(() => props.task?.lifecycle, (lifecycle, previous) => {
   if (previous === 'running' && lifecycle !== 'running') reconcileTerminalTaskTurns()
 })
@@ -812,6 +843,7 @@ onBeforeUnmount(() => {
       </div>
       <div v-else class="theme-muted-text min-w-0 flex-1 truncate text-xs">选择会话</div>
       <div class="ml-auto flex shrink-0 items-center gap-1">
+        <SessionActions v-if="task" :key="`actions:${task.id}`" :task-id="task.id" :provider-id="task.providerId || task.agent?.providerId || ''" :busy="activity.busy || sending || stoppingTasks" :visible="paneVisible" @changed="emit('changed')" />
         <div v-if="timelineSyncing" class="timeline-sync-status theme-muted-text flex h-8 w-8 items-center justify-center" title="正在同步 Timeline" aria-label="正在同步 Timeline"><PhCircleNotch class="h-3.5 w-3.5 animate-spin" /></div>
         <div v-if="task" :title="activity.label" :aria-label="activity.label" class="status-chip flex items-center gap-1.5 px-1 py-1 text-[10px]"><span class="status-dot h-1.5 w-1.5 rounded-full" :class="activity.running ? 'status-dot-running' : ''" /><span class="status-text">{{ activity.label }}</span></div>
         <PxIconButton v-if="task" class="drawer-trigger h-8 w-8" :class="terminalOpen ? 'is-active' : ''" label="终端" :aria-pressed="terminalOpen" @click="tabbed ? emit('open-tab', { type: 'terminal' }) : (terminalOpen = !terminalOpen)"><PhTerminalWindow class="h-4 w-4" /></PxIconButton>
@@ -830,11 +862,11 @@ onBeforeUnmount(() => {
           <div v-else-if="!entries.length" class="flex h-full items-center justify-center p-8 text-center"><div><PhRobot class="theme-muted-text mx-auto h-8 w-8" /><p class="mt-3 text-sm font-medium">开始一段新的协作</p><p class="theme-muted-text mt-1 text-xs">消息会在当前工作区内执行</p></div></div>
           <div v-else ref="timelineContent" class="mx-auto w-full px-4 py-6 sm:px-6" :class="contentWidthClass">
             <template v-for="entry in entries" :key="entry.key || `${entry.seqStart}-${entry.item?.type || ''}`">
-              <TimelineTurn v-if="entry.presentationType === 'turn'" :turn="entry" :timing="groupedTurnTiming(entry, turnTimings)" :running="processIsRunning(entry)" :waiting="pendingInteractions.length > 0 && entry.turnIds.includes(latestTurnId)" :active-turn-id="latestTurnId" :is-dark="isDark" :workspace-cwd="task.environment?.cwd" :task-id="activeTaskId" @rendered="scheduleTimelineFollow" @open-workspace-path="openProjectPath">
+              <TimelineTurn v-if="entry.presentationType === 'turn'" :turn="entry" :forking-seq="forkingSeq" @fork="forkReply" :timing="groupedTurnTiming(entry, turnTimings)" :running="processIsRunning(entry)" :waiting="pendingInteractions.length > 0 && entry.turnIds.includes(latestTurnId)" :active-turn-id="latestTurnId" :is-dark="isDark" :workspace-cwd="task.environment?.cwd" :task-id="activeTaskId" @rendered="scheduleTimelineFollow" @open-workspace-path="openProjectPath">
                 <template #subagents><TimelineSubagents :tasks="entry.turnIds.flatMap(id => backgroundGroups.get(id) || [])" :is-dark="isDark" :workspace-cwd="task.environment?.cwd" :task-id="activeTaskId" :stopping="stoppingTasks" @stop-all="stopAllTasks" @rendered="scheduleTimelineFollow" @open-workspace-path="openProjectPath" /></template>
               </TimelineTurn>
               <article v-else-if="entry.item?.type === 'error'" class="error-row mb-5 ml-7 rounded-sm border px-3 py-2 text-xs" :data-timeline-seq="entry.seqEnd">{{ entry.item.message }}</article>
-              <article v-else-if="entry.item?.type === 'system_notice'" class="theme-muted-text mb-5 ml-7 text-xs" :data-timeline-seq="entry.seqEnd">{{ entry.item.text }}</article>
+              <article v-else-if="['system_notice', 'provider_switch'].includes(entry.item?.type)" class="theme-muted-text mb-5 ml-7 text-xs" :data-timeline-seq="entry.seqEnd">{{ entry.item.text }}</article>
               <TimelineInteraction v-else-if="entry.item?.type === 'interaction_request' && entry.item.status !== 'pending'" :request="entry.item" :task-id="activeTaskId" :is-dark="isDark" />
             </template>
             <TimelineSubagents :tasks="backgroundGroups.get('') || []" :is-dark="isDark" :workspace-cwd="task.environment?.cwd" :task-id="activeTaskId" :stopping="stoppingTasks" @stop-all="stopAllTasks" @rendered="scheduleTimelineFollow" @open-workspace-path="openProjectPath" />
@@ -858,6 +890,7 @@ onBeforeUnmount(() => {
       <footer class="composer-wrap shrink-0 p-3 sm:p-4">
         <div v-if="error" class="error-row mx-auto mb-2 rounded-sm border px-3 py-2 text-xs" :class="contentWidthClass">{{ error }}</div>
         <div v-if="sendBlockedReason" class="writer-blocked-row mx-auto mb-2 flex items-center justify-between gap-3 rounded-sm border px-3 py-2 text-xs" :class="contentWidthClass"><span>{{ sendBlockedReason }}</span><PxButton variant="ghost" size="sm" class="shrink-0 font-medium" @click="sendBlockedReason = ''">重新尝试</PxButton></div>
+        <MessageQueuePanel :key="`queue:${activeTaskId}`" :task-id="activeTaskId" :visible="paneVisible" :class="contentWidthClass" class="mx-auto mb-2" />
         <AgentComposer :mobile="mobile" :key="activeTaskId" :task-id="task.id" :running="activity.busy || stoppingTasks" :sending="sending" :blocked-reason="sendBlockedReason" :control="agentControl" :control-loading="controlLoading" :settings-loading="settingsLoading" :draft-content="draftContent" :on-submit="submitPrompt" :on-settings-change="updateAgentSettings" @cancel="stopAllTasks" @draft-change="saveTaskDraft" />
       </footer>
       <TaskTerminal v-if="terminalOpen && !drawerMode" :key="task.id" :task-id="task.id" :terminal-id="selectedTerminalId" @close="terminalOpen = false" />

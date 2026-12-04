@@ -24,7 +24,7 @@ export async function readCodexContextUsage(file, knownRevision = '') {
         if (chunk[index] !== 10) continue
         if (!skipPartialLine) {
           const usage = parseUsage(chunk.subarray(index + 1, end))
-          if (usage) return { revision, usage }
+          if (usage) return { revision, ...usage }
         }
         skipPartialLine = false
         end = index
@@ -35,7 +35,7 @@ export async function readCodexContextUsage(file, knownRevision = '') {
         skipPartialLine = true
       } else suffix = chunk.subarray(0, end)
     }
-    return { revision, usage: skipPartialLine ? null : parseUsage(suffix) }
+    return { revision, ...(skipPartialLine ? {} : parseUsage(suffix) || {}) }
   } catch {
     // 文件已移走或尚未落盘时保留已有用量，不影响会话读取。
     return {}
@@ -53,6 +53,6 @@ function parseUsage(line) {
     const usage = normalizeContextUsage(used, max)
     const timestamp = Date.parse(record.timestamp)
     if (!Number.isFinite(timestamp)) return null
-    return { ...usage, updatedAt: new Date(timestamp).toISOString() }
+    return { usage: { ...usage, updatedAt: new Date(timestamp).toISOString() }, totals: info.total_token_usage || null }
   } catch { return null }
 }

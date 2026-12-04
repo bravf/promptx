@@ -1903,7 +1903,7 @@ test('同一会话串行等待子任务及工作流汇总，桌面手机保留�
     assert.equal(await page.locator('.timeline-sync-error').count(), 0)
     const input = page.getByPlaceholder('向 Agent 发送消息')
     await input.fill('下一轮草稿')
-    await input.press('Enter')
+    assert.equal(await page.getByRole('button', { name: '加入待发队列', exact: true }).isEnabled(), true)
     assert.equal(fixture.runtimeRecords.turns.length, 1)
     assert.ok((await input.inputValue()).includes('下一轮草稿'))
     assert.equal(await page.getByRole('button', { name: '发送', exact: true }).count(), 0)

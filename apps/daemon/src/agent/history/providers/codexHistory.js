@@ -294,6 +294,17 @@ export async function readCodexHistorySnapshot(runtime, { knownRevision = '', cu
   await runtime.refreshContextUsageFromHistory?.(metadata.thread?.path)
   try {
     const result = await runtime.rpc.request('thread/read', { threadId: runtime.threadId, includeTurns: true })
+    if (metadata.thread?.historyMode === 'paginated' && !result.thread.turns?.length) {
+      const turns = []
+      let pageCursor = null
+      do {
+        const page = await runtime.rpc.request('thread/turns/list', { threadId: runtime.threadId, cursor: pageCursor,
+          limit: 20, sortDirection: 'asc', itemsView: 'full' })
+        turns.push(...page.data)
+        pageCursor = page.nextCursor
+      } while (pageCursor)
+      return mapCodexHistorySnapshot({ ...result.thread, turns }, threadRevision(metadata.thread))
+    }
     return mapCodexHistorySnapshot(result.thread, threadRevision(result.thread) || threadRevision(metadata.thread))
   } catch (error) {
     if (!isPaginatedThreadsError(error)) throw error

@@ -1,3 +1,7 @@
+import { ConversationForkService } from './agent/conversationForkService.js'
+import { ProviderSwitchService } from './agent/providerSwitchService.js'
+import { MessageQueue } from './agent/messageQueue.js'
+import { UsageService } from './agent/usage.js'
 import Fastify from 'fastify'
 import { registerTerminalRoutes, TerminalService } from './terminal/terminalService.js'
 import { ServiceToolHost } from './terminal/serviceToolHost.js'
@@ -72,6 +76,12 @@ export async function createApp(options = {}) {
   const serviceTools = new ServiceToolHost(terminalService)
   await serviceTools.listen()
   const agentManager = new AgentManager({ repository, timelineStore, providerRegistry, eventHub, assetsDir, serviceTools, terminalService })
+  const messageQueue = new MessageQueue({ db, repository, agentManager, eventHub })
+  agentManager.messageQueue = messageQueue
+  const conversationFork = new ConversationForkService({ repository, providerRegistry, eventHub, assetsDir })
+  const providerSwitch = new ProviderSwitchService({ repository, agentManager, messageQueue, eventHub })
+  const usageService = new UsageService({ repository, agentManager, ...(options.usageOptions || {}) })
+  agentManager.usageService = usageService
   const taskLifecycle = new TaskLifecycleService({ repository, agentManager, assetsDir })
   const environmentService = new EnvironmentService({ repository, agentManager })
   const gitDelivery = new GitDeliveryService({ repository, agentManager, taskLifecycle })
@@ -82,6 +92,7 @@ export async function createApp(options = {}) {
     agentManager,
   })
   app.decorate('sqliteRepository', repository)
+  app.decorate('messageQueue', messageQueue)
   registerTerminalRoutes(app, repository, terminalService)
 
   registerRoutes(app, {
@@ -97,6 +108,10 @@ export async function createApp(options = {}) {
     taskLifecycle,
     environmentService,
     gitDelivery,
+    messageQueue,
+    usageService,
+    providerSwitch,
+    conversationFork,
   })
   const relay = new RelayService({
     localBaseUrl: options.localBaseUrl || `http://127.0.0.1:${process.env.PROMPTX_DAEMON_PORT || 4001}`,
@@ -106,6 +121,7 @@ export async function createApp(options = {}) {
   registerRelayRoutes(app, relay)
   app.addHook('onListen', async () => {
     repository.failActiveTurnsOnStartup()
+    messageQueue.start()
     await terminalService.restoreServices()
     relay.localBaseUrl = `http://127.0.0.1:${app.server.address().port}`
     if (options.relay !== false) relay.start()
@@ -122,6 +138,7 @@ export async function createApp(options = {}) {
   }
   app.addHook('onClose', async () => {
     relay.stop()
+    await messageQueue.close()
     await agentManager.shutdown()
     await serviceTools.close()
     terminalService.close()
