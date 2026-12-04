@@ -1,7 +1,9 @@
 <script setup>
 import { reactive, computed, defineAsyncComponent, inject, nextTick, onActivated, onDeactivated, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
+import { supportsWorktreeFork } from '@promptx/protocol'
+import PxDialog from './PxDialog.vue'
 import { projectTimelineRows } from '@promptx/protocol/timeline-projection'
-import { PhArrowDown, PhArrowLeft, PhRobot, PhWarningCircle, PhColumns, PhGitDiff, PhFiles, PhGitBranch, PhInfo, PhCircleNotch, PhTerminalWindow, PhX } from '@phosphor-icons/vue'
+import { PhFolderOpen, PhArrowDown, PhArrowLeft, PhRobot, PhWarningCircle, PhColumns, PhGitDiff, PhFiles, PhGitBranch, PhInfo, PhCircleNotch, PhTerminalWindow, PhX } from '@phosphor-icons/vue'
 import { v2Api } from '../lib/v2Api.js'
 import { createTaskEventSource } from '../lib/taskEventSource.js'
 import { isTimelineAtBottom } from '../lib/timelineViewport.js'
@@ -43,6 +45,7 @@ provide('timelineVisible', computed(() => paneVisible.value && parentTimelineVis
 const taskDrafts = new Map()
 const pendingSubmissions = new Map()
 const forkRequests = new Map()
+const forkSelection = ref(null)
 const forkingSeq = ref(0)
 const openForkSession = inject('openForkSession', null)
 const toolExpansion = reactive(new Map())
@@ -665,15 +668,29 @@ function toggleDrawer(mode) {
   drawerMode.value = drawerMode.value === mode ? null : mode
 }
 
-async function forkReply(seq) {
+function chooseForkEnvironment(seq) {
   const taskId = activeTaskId.value
-  if (!taskId || forkingSeq.value) return
+  const row = rows.value.find(row => row.seq === seq)
+  const turn = turns.value.find(turn => turn.id === row?.turnId)
+  forkSelection.value = { taskId, seq, epoch: timelineEpoch.value, providerId: turn?.providerId || props.task?.providerId }
+}
+
+const worktreeHint = computed(() => {
+  if (!supportsWorktreeFork(forkSelection.value?.providerId)) return '此 Provider 暂不支持在新工作树中分支'
+  if (gitStatuses.get(activeTaskId.value)?.available === false) return '当前目录不是可用的 Git 仓库'
+  return ''
+})
+
+async function forkReply(executionKind) {
+  if (!forkSelection.value || forkingSeq.value) return
+  const { taskId, seq, epoch } = forkSelection.value
+  forkSelection.value = null
   forkingSeq.value = seq
   error.value = ''
-  const key = `${taskId}:${timelineEpoch.value}:${seq}`
+  const key = `${taskId}:${epoch}:${seq}:${executionKind}`
   if (!forkRequests.has(key)) forkRequests.set(key, crypto.randomUUID())
   try {
-    const result = await v2Api.forkTask(taskId, { seq, epoch: timelineEpoch.value, clientRequestId: forkRequests.get(key) })
+    const result = await v2Api.forkTask(taskId, { seq, epoch, executionKind, clientRequestId: forkRequests.get(key) })
     emit('changed')
     if (openForkSession) await openForkSession(result.task.id)
     forkRequests.delete(key)
@@ -769,6 +786,7 @@ function handleGlobalKeydown(event) {
 }
 
 watch(activeTaskId, (taskId) => {
+  forkSelection.value = null
   cancelTimelinePointer()
   serviceTerminals.value = []
   selectedTerminalId.value = ''
@@ -781,7 +799,7 @@ watch([activeTaskId, paneVisible], ([taskId, visible]) => {
   if (taskId && visible) loadGitStatus(taskId)
 }, { immediate: true })
 watch(paneVisible, async (visible) => {
-  if (!visible) { cancelTimelinePointer(); closeEvents(); return }
+  if (!visible) { forkSelection.value = null; cancelTimelinePointer(); closeEvents(); return }
   if (!timelineEpoch.value || displayedTaskId.value !== activeTaskId.value) { selectTask(activeTaskId.value); return }
   await nextTick()
   if (timelineElement.value) timelineElement.value.scrollTop = lastTimelineScrollTop
@@ -862,7 +880,7 @@ onBeforeUnmount(() => {
           <div v-else-if="!entries.length" class="flex h-full items-center justify-center p-8 text-center"><div><PhRobot class="theme-muted-text mx-auto h-8 w-8" /><p class="mt-3 text-sm font-medium">开始一段新的协作</p><p class="theme-muted-text mt-1 text-xs">消息会在当前工作区内执行</p></div></div>
           <div v-else ref="timelineContent" class="mx-auto w-full px-4 py-6 sm:px-6" :class="contentWidthClass">
             <template v-for="entry in entries" :key="entry.key || `${entry.seqStart}-${entry.item?.type || ''}`">
-              <TimelineTurn v-if="entry.presentationType === 'turn'" :turn="entry" :forking-seq="forkingSeq" @fork="forkReply" :timing="groupedTurnTiming(entry, turnTimings)" :running="processIsRunning(entry)" :waiting="pendingInteractions.length > 0 && entry.turnIds.includes(latestTurnId)" :active-turn-id="latestTurnId" :is-dark="isDark" :workspace-cwd="task.environment?.cwd" :task-id="activeTaskId" @rendered="scheduleTimelineFollow" @open-workspace-path="openProjectPath">
+              <TimelineTurn v-if="entry.presentationType === 'turn'" :turn="entry" :forking-seq="forkingSeq" @fork="chooseForkEnvironment" :timing="groupedTurnTiming(entry, turnTimings)" :running="processIsRunning(entry)" :waiting="pendingInteractions.length > 0 && entry.turnIds.includes(latestTurnId)" :active-turn-id="latestTurnId" :is-dark="isDark" :workspace-cwd="task.environment?.cwd" :task-id="activeTaskId" @rendered="scheduleTimelineFollow" @open-workspace-path="openProjectPath">
                 <template #subagents><TimelineSubagents :tasks="entry.turnIds.flatMap(id => backgroundGroups.get(id) || [])" :is-dark="isDark" :workspace-cwd="task.environment?.cwd" :task-id="activeTaskId" :stopping="stoppingTasks" @stop-all="stopAllTasks" @rendered="scheduleTimelineFollow" @open-workspace-path="openProjectPath" /></template>
               </TimelineTurn>
               <article v-else-if="entry.item?.type === 'error'" class="error-row mb-5 ml-7 rounded-sm border px-3 py-2 text-xs" :data-timeline-seq="entry.seqEnd">{{ entry.item.message }}</article>
@@ -909,6 +927,17 @@ onBeforeUnmount(() => {
     <Transition name="workspace-drawer">
       <TaskDetailsDrawer v-if="task && drawerMode === 'task-details'" :task-id="task.id" @close="drawerMode = null" @changed="emit('changed')" />
     </Transition>
+    <PxDialog :open="Boolean(forkSelection)" panel-class="max-w-md" body-class="grid gap-2 p-3" @close="forkSelection = null">
+      <template #title><h2 class="theme-heading text-base font-semibold">从这里创建会话分支</h2></template>
+      <button type="button" class="tool-button flex items-start justify-start gap-3 rounded-sm border p-3 text-left" @click="forkReply('local')">
+        <PhFolderOpen class="mt-0.5 h-5 w-5 shrink-0" />
+        <span><strong class="block">使用当前工作区</strong><span class="theme-muted-text text-xs">两个会话共用当前目录和文件</span></span>
+      </button>
+      <button type="button" class="tool-button flex items-start justify-start gap-3 rounded-sm border p-3 text-left disabled:opacity-60" :disabled="Boolean(worktreeHint)" @click="forkReply('worktree')">
+        <PhGitBranch class="mt-0.5 h-5 w-5 shrink-0" />
+        <span><strong class="block">创建新工作树</strong><span class="theme-muted-text text-xs">{{ worktreeHint || '从当前提交创建独立目录，不包含未提交的修改' }}</span></span>
+      </button>
+    </PxDialog>
   </section>
 </template>
 

@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from 'vue'
-import { capTimelineMarkdown, splitTimelineMarkdownBlocks, TIMELINE_MARKDOWN_CHARACTER_LIMIT } from '../lib/timelineMarkdown.js'
+import { capTimelineMarkdown, splitReviewComments, splitTimelineMarkdownBlocks, TIMELINE_MARKDOWN_CHARACTER_LIMIT } from '../lib/timelineMarkdown.js'
+import TimelineReviewComments from './TimelineReviewComments.vue'
 import TimelineMarkdownBlock from './TimelineMarkdownBlock.vue'
 import TimelineVisualizationCard from './TimelineVisualizationCard.vue'
 import { splitVisualizationContent } from '@promptx/protocol'
@@ -16,6 +17,7 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  reviewComments: Boolean,
   streaming: {
     type: Boolean,
     default: false,
@@ -32,16 +34,21 @@ const props = defineProps({
 const emit = defineEmits(['rendered', 'open-workspace-path'])
 
 const renderedMessage = computed(() => capTimelineMarkdown(props.text))
-const blocks = computed(() => splitVisualizationContent(renderedMessage.value.text, { streaming: props.streaming || renderedMessage.value.capped }).flatMap(part =>
-  part.type === 'markdown' ? splitTimelineMarkdownBlocks(part.text).map(text => ({ type: 'markdown', text })) : [part],
-))
+const blocks = computed(() => {
+  const { text, capped } = renderedMessage.value
+  const parts = props.reviewComments ? splitReviewComments(text) : [{ type: 'markdown', text }]
+  return parts.flatMap(part => part.type === 'review' ? [part] :
+    splitVisualizationContent(part.text, { streaming: props.streaming || capped }).flatMap(block =>
+      block.type === 'markdown' ? splitTimelineMarkdownBlocks(block.text).map(text => ({ type: 'markdown', text })) : [block]))
+})
 const formattedLimit = new Intl.NumberFormat('zh-CN').format(TIMELINE_MARKDOWN_CHARACTER_LIMIT)
 </script>
 
 <template>
   <div v-bind="$attrs" class="timeline-markdown min-w-0">
     <template v-for="(block, index) in blocks" :key="index">
-      <TimelineVisualizationCard v-if="block.type === 'visualization'" :class="index ? 'mt-3' : ''" :task-id="taskId" :path="block.path" :title="block.title" @rendered="emit('rendered')" />
+      <TimelineReviewComments v-if="block.type === 'review'" :class="index ? 'mt-3' : ''" :comments="block.comments" :workspace-cwd="workspaceCwd" @rendered="emit('rendered')" @open-workspace-path="emit('open-workspace-path', $event)" />
+      <TimelineVisualizationCard v-else-if="block.type === 'visualization'" :class="index ? 'mt-3' : ''" :task-id="taskId" :path="block.path" :title="block.title" @rendered="emit('rendered')" />
       <p v-else-if="block.type === 'visualization-error'" class="theme-muted-text my-3 rounded-sm border border-dashed p-3 text-xs">{{ block.message }}</p>
       <TimelineMarkdownBlock
         v-else

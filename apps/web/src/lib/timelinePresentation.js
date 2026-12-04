@@ -1,3 +1,5 @@
+import { userMessagePresentation } from './importedMessageText.js'
+
 const PROCESS_ITEM_TYPES = new Set(['reasoning', 'tool_call', 'todo'])
 export const TURN_DELAY_THRESHOLD_MS = 45_000
 
@@ -237,5 +239,7 @@ export function formatMessageDateTime(timestamp) {
 }
 
 export function userMessageCopyText(content = []) {
+  const message = userMessagePresentation(content)
+  if (message.wrapped) return message.text
   return content.map((block) => block.type === 'text' ? block.text : `[${block.type === 'image' ? '图片' : '附件'}] ${block.name}`).filter(Boolean).join('\n')
 }

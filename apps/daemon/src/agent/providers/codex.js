@@ -522,7 +522,7 @@ export class CodexRuntime extends EventEmitter {
 export const codexProvider = {
   id: 'codex',
   listHistorySessions: listCodexHistorySessions,
-  async forkSession({ cwd, nativeHandle, modelId, turn, reply, beforeNativeFork }) {
+  async forkSession({ cwd, targetCwd = cwd, nativeHandle, modelId, turn, reply, beforeNativeFork }) {
     const runtime = new CodexRuntime({ cwd, nativeHandle, modelId })
     try {
       const history = await runtime.readHistorySnapshot({})
@@ -537,7 +537,7 @@ export const codexProvider = {
       }
       beforeNativeFork?.()
       const { thread } = await runtime.rpc.request('thread/fork', {
-        threadId: nativeHandle.threadId, lastTurnId: target.sourceTurnId, cwd,
+        threadId: nativeHandle.threadId, lastTurnId: target.sourceTurnId, cwd: targetCwd,
         ...(modelId ? { model: modelId } : {}), excludeTurns: true,
       })
       if (!thread?.id || thread.id === nativeHandle.threadId) throw new Error('Codex 没有返回独立的分支会话。')

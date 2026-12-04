@@ -83,7 +83,7 @@ export function grokRuntimeExtension(runtime, method, params) {
   }
 }
 
-async function forkGrokSession({ cwd, nativeHandle, modelId, turn, reply, beforeNativeFork }) {
+async function forkGrokSession({ cwd, targetCwd = cwd, nativeHandle, modelId, turn, reply, beforeNativeFork }) {
   const sourceSessionId = nativeHandle.sessionId
   const source = readGrokHistorySnapshot(sourceSessionId)
   const ids = [turn.nativeTurnId, turn.providerPromptId].filter(Boolean)
@@ -102,7 +102,7 @@ async function forkGrokSession({ cwd, nativeHandle, modelId, turn, reply, before
     await rpc.request('initialize', { protocolVersion: 1, clientInfo: { name: 'promptx', version: '2.0.0' }, clientCapabilities: {} })
     beforeNativeFork?.()
     const result = await rpc.request('_x.ai/session/fork', {
-      sourceSessionId, sourceCwd: cwd, newCwd: cwd, newSessionId,
+      sourceSessionId, sourceCwd: cwd, newCwd: targetCwd, newSessionId,
       targetPromptIndex: target.promptIndex, ...(modelId ? { newModelId: modelId } : {}),
     })
     if (result.newSessionId !== newSessionId || result.parentSessionId !== sourceSessionId) {

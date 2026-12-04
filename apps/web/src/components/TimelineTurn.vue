@@ -106,7 +106,7 @@ onBeforeUnmount(() => clearInterval(clockTimer))
       <div v-else class="theme-muted-text py-1 text-xs">{{ heading }}</div>
       <div v-if="expanded && hasProcessEntries" class="process-content pb-1 pl-5 pt-1">
         <div v-for="entry in visibleProcessEntries" :key="`${entry.seqStart}-${entry.item.callId || entry.item.type}`" class="process-entry py-1.5 text-xs">
-          <TimelineMarkdown v-if="entry.item.type === 'assistant_message'" class="theme-secondary-text" :text="entry.item.text" :is-dark="isDark" :streaming="running" :workspace-cwd="workspaceCwd" :task-id="taskId" @rendered="emit('rendered')" @open-workspace-path="emit('open-workspace-path', $event)" />
+          <TimelineMarkdown review-comments v-if="entry.item.type === 'assistant_message'" class="theme-secondary-text" :text="entry.item.text" :is-dark="isDark" :streaming="running" :workspace-cwd="workspaceCwd" :task-id="taskId" @rendered="emit('rendered')" @open-workspace-path="emit('open-workspace-path', $event)" />
           <div v-else-if="entry.item.type === 'reasoning'" class="process-reasoning theme-secondary-text whitespace-pre-wrap leading-5">{{ entry.item.text }}</div>
           <TimelineToolCall v-else-if="entry.item.type === 'tool_call'" :entry="entry" :task-id="taskId" :workspace-cwd="workspaceCwd" :running="running" :active-turn-id="activeTurnId" @rendered="emit('rendered')" @open-workspace-path="emit('open-workspace-path', $event)" />
           <div v-else-if="entry.item.type === 'todo'" class="space-y-1">
@@ -131,7 +131,7 @@ onBeforeUnmount(() => clearInterval(clockTimer))
       <div v-if="entry.item.type === 'assistant_message'" class="flex gap-3">
         <PhRobot class="mt-1 h-4 w-4 shrink-0" />
         <div class="min-w-0 flex-1">
-          <TimelineMarkdown :text="entry.item.text" :is-dark="isDark" :streaming="running" :workspace-cwd="workspaceCwd" :task-id="taskId" @rendered="emit('rendered')" @open-workspace-path="emit('open-workspace-path', $event)" />
+          <TimelineMarkdown review-comments :text="entry.item.text" :is-dark="isDark" :streaming="running" :workspace-cwd="workspaceCwd" :task-id="taskId" @rendered="emit('rendered')" @open-workspace-path="emit('open-workspace-path', $event)" />
           <TimelineMessageMeta :text="entry.item.text" :timestamp="entry.timestamp" :forkable="!running" :forking="forkingSeq === entry.seqEnd" :fork-disabled="forkingSeq !== 0" @fork="emit('fork', entry.seqEnd)" />
         </div>
       </div>

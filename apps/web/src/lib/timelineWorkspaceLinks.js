@@ -130,3 +130,10 @@ export function workspaceMediaKind(filePath = '') {
   if (/\.(wav|m4a|mp3|aac|ogg|oga|opus|flac|aif|aiff)$/i.test(filePath)) return 'audio'
   return ''
 }
+
+// 审查标记使用原始文件路径，文件名中的 #、? 和 % 不按 URL 解码。
+export function workspacePathForReview(file, cwd, line) {
+  const path = normalizePath(file, cwd)
+  if (!path || path.split('/').includes('..') || /^[a-z][\w+.-]*:/i.test(path)) return null
+  return { path, intent: 'file', line: line ?? null }
+}

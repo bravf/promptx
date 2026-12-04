@@ -21,7 +21,12 @@ export const GitMergeInputSchema = z.object({
   archive: z.boolean().default(true),
 })
 
+export function supportsWorktreeFork(providerId) {
+  return ['codex', 'grok'].includes(providerId)
+}
+
 export const ForkTaskInputSchema = z.object({
+  executionKind: z.enum(['local', 'worktree']).default('local'),
   clientRequestId: z.string().trim().min(1).max(160),
   epoch: z.string().min(1).max(100),
   seq: z.number().int().positive(),

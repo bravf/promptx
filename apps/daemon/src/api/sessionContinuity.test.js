@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -486,16 +487,32 @@ test('本地提交后保持投递中，Provider 回复才确认并出队', async
 
 test('分支落库失败后重启，复用原生分支与已选历史', async t => {
   const f = await fixture(t)
+  const worktrees = fs.mkdtempSync(path.join(os.tmpdir(), 'promptx-retry-worktrees-'))
+  const previous = process.env.PROMPTX_WORKTREES_DIR
+  process.env.PROMPTX_WORKTREES_DIR = worktrees
+  t.after(() => {
+    if (previous === undefined) delete process.env.PROMPTX_WORKTREES_DIR
+    else process.env.PROMPTX_WORKTREES_DIR = previous
+    fs.rmSync(worktrees, { recursive: true, force: true })
+  })
+  execFileSync('git', ['-C', f.root, 'init', '-q'])
+  execFileSync('git', ['-C', f.root, '-c', 'user.name=PromptX', '-c', 'user.email=test@example.com', 'commit', '-q', '--allow-empty', '-m', '初始提交'])
   f.repo.updateAgent(f.repo.getTaskAgent(f.task.id).id, { nativeHandle: { threadId: 'source' } })
   const turn = f.repo.createTurn(f.task.id, 'question')
   f.repo.updateTurn(turn.id, { status: 'completed' })
   const row = f.repo.appendTimeline(f.task.id, turn.id, { type: 'assistant_message', messageId: 'answer', text: '已完成' })
-  const input = { clientRequestId: 'retry-fork', epoch: f.repo.getTimelineState(f.task.id).epoch, seq: row.seq }
+  const input = { clientRequestId: 'retry-fork', executionKind: 'worktree', epoch: f.repo.getTimelineState(f.task.id).epoch, seq: row.seq }
   f.repo.saveTaskFork = () => { throw new Error('模拟事务写入失败') }
   assert.equal((await f.request('POST', 'fork', input)).statusCode, 500)
   assert.equal(f.repo.listTasks(f.task.projectId).length, 1)
+  const target = f.repo.getForkReceipt(f.task.id, input.clientRequestId).targetEnvironment
+  assert.notEqual(target.cwd, f.root)
   await f.restart()
-  assert.equal((await f.request('POST', 'fork', input)).statusCode, 201)
+  assert.equal((await f.request('POST', 'fork', { ...input, executionKind: 'local' })).statusCode, 409)
+  const response = await f.request('POST', 'fork', input)
+  assert.equal(response.statusCode, 201)
+  assert.equal(response.json().environment.cwd, target.cwd)
+  assert.equal((await f.request('POST', 'fork', { ...input, executionKind: 'local' })).statusCode, 409)
   assert.deepEqual(f.forks, ['answer'])
   assert.equal(f.app.sqliteRepository.getForkReceipt(f.task.id, input.clientRequestId), undefined)
 })

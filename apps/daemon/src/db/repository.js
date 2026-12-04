@@ -632,7 +632,7 @@ export function createRepository(db) {
       return row && { epoch: row.source_epoch, seq: row.source_seq, ...JSON.parse(row.result_json) }
     },
     beginNativeFork(taskId, input) {
-      db.prepare("INSERT INTO native_fork_receipts VALUES (?, ?, ?, ?, '{}')").run(taskId, input.clientRequestId, input.epoch, input.seq)
+      db.prepare('INSERT INTO native_fork_receipts VALUES (?, ?, ?, ?, ?)').run(taskId, input.clientRequestId, input.epoch, input.seq, JSON.stringify({ executionKind: input.executionKind }))
     },
     deleteForkReceipt(taskId, requestId) {
       db.prepare('DELETE FROM native_fork_receipts WHERE source_task_id = ? AND client_request_id = ?').run(taskId, requestId)
@@ -644,7 +644,7 @@ export function createRepository(db) {
       return db.prepare('SELECT * FROM task_forks WHERE source_task_id = ? AND client_request_id = ?').get(sourceTaskId, clientRequestId) || null
     },
     saveTaskFork(sourceTaskId, input, targetTaskId) {
-      db.prepare('INSERT INTO task_forks VALUES (?, ?, ?, ?, ?, ?)').run(sourceTaskId, input.clientRequestId, targetTaskId, input.epoch, input.seq, nowIso())
+      db.prepare('INSERT INTO task_forks VALUES (?, ?, ?, ?, ?, ?, ?)').run(sourceTaskId, input.clientRequestId, targetTaskId, input.epoch, input.seq, nowIso(), input.executionKind)
       db.prepare('DELETE FROM native_fork_receipts WHERE source_task_id = ? AND client_request_id = ?').run(sourceTaskId, input.clientRequestId)
     },
     copyForkHistory(taskId, { rows, turns, inheritedTurnIds, sourceTitle }) {

@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import Database from 'better-sqlite3'
 
-export const DATABASE_VERSION = 16
+export const DATABASE_VERSION = 17
 
 export function resolveDaemonPaths() {
   const homeDir = path.resolve(process.env.PROMPTX_HOME || path.join(os.homedir(), '.promptx'))
@@ -78,6 +78,13 @@ export function openDatabase(databasePath = resolveDaemonPaths().databasePath) {
       createForkReceipts(db)
       db.pragma('user_version = 16')
       version = 16
+    })()
+    if (hasTables && version === 16 && db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'task_forks'").get()) db.transaction(() => {
+      if (!db.pragma('table_info(task_forks)').some(column => column.name === 'execution_kind')) {
+        db.exec("ALTER TABLE task_forks ADD COLUMN execution_kind TEXT NOT NULL DEFAULT 'local'")
+      }
+      db.pragma('user_version = 17')
+      version = 17
     })()
     if (hasTables && version !== DATABASE_VERSION) {
       const error = new Error('数据库模型已更新，不支持旧数据。请停止服务后运行 pnpm data:reset，再重新启动。')
@@ -265,6 +272,7 @@ function createTaskForks(db) {
     target_task_id TEXT NOT NULL UNIQUE REFERENCES tasks(id) ON DELETE CASCADE,
     source_epoch TEXT NOT NULL, source_seq INTEGER NOT NULL,
     created_at TEXT NOT NULL,
+    execution_kind TEXT NOT NULL DEFAULT 'local',
     UNIQUE(source_task_id, client_request_id)
   )`)
 }

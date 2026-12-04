@@ -2,7 +2,7 @@
 import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { PhCaretLeft, PhCaretRight, PhFileText, PhImageBroken, PhCircleNotch, PhArrowsClockwise, PhX } from '@phosphor-icons/vue'
 import { v2Api } from '../lib/v2Api.js'
-import { importedMessageText } from '../lib/importedMessageText.js'
+import { userMessagePresentation } from '../lib/importedMessageText.js'
 import { useImageZoom } from '../composables/useImageZoom.js'
 import PxButton from './PxButton.vue'
 import PxIconButton from './PxIconButton.vue'
@@ -29,7 +29,8 @@ const assetUrls = ref({})
 const assetStates = ref({})
 let assetLoadVersion = 0
 let assetLoadController = null
-const text = computed(() => importedMessageText(props.content))
+const presentation = computed(() => userMessagePresentation(props.content))
+const text = computed(() => presentation.value.text)
 const attachments = computed(() => props.content.filter((block) => block.type !== 'text'))
 const files = computed(() => attachments.value.filter((block) => block.type === 'file'))
 
@@ -199,7 +200,10 @@ onBeforeUnmount(() => {
       </PxButton>
     </div>
     <TimelineMarkdown v-if="text" :class="images.length ? 'mt-2' : ''" :text="text" :is-dark="isDark" :workspace-cwd="workspaceCwd" :task-id="taskId" @rendered="emit('rendered')" @open-workspace-path="emit('open-workspace-path', $event)" />
-    <div v-if="files.length" class="flex flex-wrap gap-2" :class="images.length || text ? 'mt-2' : ''">
+    <div v-if="files.length || presentation.references.length" class="flex flex-wrap gap-2" :class="images.length || text ? 'mt-2' : ''">
+      <span v-for="(name, index) in presentation.references" :key="index" class="message-file flex min-w-0 max-w-64 items-center gap-2 rounded-sm px-2 py-1.5 text-xs">
+        <PhFileText class="h-4 w-4 shrink-0" /><span class="truncate" :title="name">{{ name }}</span>
+      </span>
       <a v-for="block in files" :key="block.assetId" class="message-file flex min-w-0 max-w-64 items-center gap-2 rounded-sm px-2 py-1.5" :href="assetUrls[block.assetId] || undefined" :download="block.name">
         <PhFileText class="h-4 w-4 shrink-0" />
         <span class="min-w-0"><span class="block truncate text-xs font-medium">{{ block.name }}</span><span class="theme-muted-text block text-[10px]">{{ formatBytes(block.size) }}</span></span>

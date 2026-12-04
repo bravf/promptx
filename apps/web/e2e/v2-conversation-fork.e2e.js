@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
@@ -13,8 +14,22 @@ import { startRelayServer } from '../../../packages/relay/src/server.js'
 
 test('回复复制按钮旁分支到新聊天，桌面与手机 Relay 自动打开新会话且只带选定历史', async t => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'promptx-fork-ui-')))
+  const worktrees = fs.mkdtempSync(path.join(os.tmpdir(), 'promptx-fork-trees-'))
+  const previousRoot = process.env.PROMPTX_WORKTREES_DIR
+  process.env.PROMPTX_WORKTREES_DIR = worktrees
+  t.after(() => {
+    if (previousRoot === undefined) delete process.env.PROMPTX_WORKTREES_DIR
+    else process.env.PROMPTX_WORKTREES_DIR = previousRoot
+    fs.rmSync(worktrees, { recursive: true, force: true })
+  })
+  const git = (...args) => execFileSync('git', ['-C', root, ...args])
+  git('init', '-q')
+  git('-c', 'user.name=PromptX', '-c', 'user.email=test@example.com', 'commit', '-q', '--allow-empty', '-m', '初始提交')
+  fs.writeFileSync(path.join(root, 'local-only'), '本地修改')
+  let forkDirectory
   const deliveries = []
-  const registry = new ProviderRegistry([{ id: 'codex', label: 'Codex', capabilities: {}, async forkSession({ reply }) {
+  const registry = new ProviderRegistry([{ id: 'codex', label: 'Codex', capabilities: {}, async forkSession({ reply, targetCwd }) {
+    forkDirectory = targetCwd
     assert.equal(reply.messageId, 'first')
     return { nativeHandle: { threadId: randomUUID() }, inheritedTurnIds: ['first'] }
   }, createRuntime() {
@@ -75,9 +90,14 @@ test('回复复制按钮旁分支到新聊天，桌面与手机 Relay 自动打�
     const controls = await reply.locator('.message-meta button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label')))
     assert.deepEqual(controls.slice(0, 2), ['复制消息', '分支到新聊天'])
     await reply.getByRole('button', { name: '分支到新聊天', exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('button', { name: mobile ? /创建新工作树/ : /使用当前工作区/ }).click()
     await page.locator('.pane-title').filter({ hasText: '原会话 · 分支' }).waitFor()
     await page.getByText('第一条回复', { exact: true }).filter({ visible: true }).first().waitFor()
     assert.equal(await page.getByText('后续回复不要分支', { exact: true }).filter({ visible: true }).count(), 0)
+    assert.equal(fs.existsSync(path.join(forkDirectory, 'local-only')), !mobile)
+    if (mobile) assert.match(execFileSync('git', ['-C', forkDirectory, 'branch', '--show-current'], { encoding: 'utf8' }), /^codex\/fork-/)
+    else assert.equal(forkDirectory, root)
     assert.equal(deliveries.length, mobile ? 1 : 0)
     await page.locator('.composer-input:visible').fill(mobile ? '手机分支继续' : '桌面分支继续')
     await page.getByRole('button', { name: '发送', exact: true }).filter({ visible: true }).click()
