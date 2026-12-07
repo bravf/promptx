@@ -47,6 +47,22 @@ test('Codex 账户额度走原生 RPC，不加载或创建会话', async () => {
   } finally { runtime.close() }
 })
 
+test('Codex 将 steer 发给指定的原生 Turn', async () => {
+  const runtime = new CodexRuntime({ cwd: process.cwd(), nativeHandle: { threadId: 'thread-1' } })
+  const calls = []
+  runtime.turnId = 'turn-active'
+  runtime.rpc = { request: async (method, params) => {
+    calls.push({ method, params })
+    return { turn: { id: params.expectedTurnId } }
+  }, close() {} }
+  try {
+    assert.equal(await runtime.steerTurn([{ type: 'text', text: '追加指令' }], 'message-2', 'turn-active'), true)
+    assert.equal(calls[0].method, 'turn/steer')
+    assert.equal(calls[0].params.expectedTurnId, 'turn-active')
+    assert.equal(calls[0].params.clientUserMessageId, 'message-2')
+  } finally { runtime.close() }
+})
+
 test('Codex 单轮 tokens 按累计差值计算，不混入旧会话和子任务用量', () => {
   const runtime = new CodexRuntime({ cwd: '/tmp', nativeHandle: { threadId: 'main' } })
   const results = []

@@ -25,7 +25,7 @@ export const v2Api = {
   listTaskTurns: (taskId, limit = 300) => request(`/api/v2/tasks/${encodeURIComponent(taskId)}/turns?limit=${encodeURIComponent(limit)}`, { cache: 'no-store' }),
   startTaskTurn: (taskId, content, clientMessageId) => request(`/api/v2/tasks/${encodeURIComponent(taskId)}/turns`, { method: 'POST', body: JSON.stringify({ clientMessageId, input: { content } }) }),
   getTaskQueue: taskId => request(`/api/v2/tasks/${encodeURIComponent(taskId)}/queue`, { cache: 'no-store' }),
-  enqueueMessage: (taskId, content, clientMessageId) => request(`/api/v2/tasks/${encodeURIComponent(taskId)}/queue`, { method: 'POST', body: JSON.stringify({ content, clientMessageId }) }),
+  enqueueMessage: (taskId, content, clientMessageId, behavior = 'queue') => request(`/api/v2/tasks/${encodeURIComponent(taskId)}/queue`, { method: 'POST', body: JSON.stringify({ content, clientMessageId, behavior }) }),
   pauseQueue: (taskId, paused) => request(`/api/v2/tasks/${encodeURIComponent(taskId)}/queue`, { method: 'PATCH', body: JSON.stringify({ paused }) }),
   editQueuedMessage: (taskId, messageId, content, revision) => request(`/api/v2/tasks/${encodeURIComponent(taskId)}/queue/${encodeURIComponent(messageId)}`, { method: 'PATCH', body: JSON.stringify({ content, revision }) }),
   removeQueuedMessage: (taskId, messageId) => request(`/api/v2/tasks/${encodeURIComponent(taskId)}/queue/${encodeURIComponent(messageId)}`, { method: 'DELETE' }),

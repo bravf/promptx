@@ -148,6 +148,7 @@ export const AgentTurnSchema = z.object({
 export const QueueMessageInputSchema = z.object({
   clientMessageId: z.string().trim().min(1).max(160),
   content: z.array(PromptContentBlockSchema).min(1).max(20),
+  behavior: z.enum(['queue', 'steer', 'interrupt']).default('queue'),
 })
 export const QueueMessageEditSchema = z.object({
   revision: z.number().int().positive(),

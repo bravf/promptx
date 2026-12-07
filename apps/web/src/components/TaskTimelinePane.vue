@@ -706,7 +706,7 @@ function restoreQueuedMessage(content) {
   composer.value?.restoreDraft(content)
 }
 
-async function submitPrompt(content) {
+async function submitPrompt(content, behavior = 'queue') {
   if (!content.length || !activeTaskId.value) return
   // 发送新 prompt 后回到底部，并重新跟随本轮生成内容。
   followingTimeline.value = true
@@ -722,7 +722,7 @@ async function submitPrompt(content) {
       submission = { contentKey, clientMessageId: crypto.randomUUID() }
       pendingSubmissions.set(taskId, submission)
     }
-    await v2Api.enqueueMessage(taskId, content, submission.clientMessageId)
+    await v2Api.enqueueMessage(taskId, content, submission.clientMessageId, behavior)
     pendingSubmissions.delete(taskId)
     sendBlockedReason.value = ''
   } catch (cause) {

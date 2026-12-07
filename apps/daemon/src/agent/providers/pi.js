@@ -211,6 +211,20 @@ export class PiRuntime extends EventEmitter {
     return { nativeTurnId: clientMessageId, deliveryAccepted: true }
   }
 
+  async steerTurn(content, clientMessageId, expectedTurnId) {
+    if (!this.child || this.activeRunId !== expectedTurnId) return false
+    const message = content.filter(block => block.type !== 'image').map(block => block.type === 'file' ? filePromptText(block) : block.text).join('\n\n')
+    const images = await Promise.all(content.filter(block => block.type === 'image').map(async block => ({ type: 'image', mimeType: block.mimeType, data: await imageBase64(block) })))
+    if (this.activeRunId !== expectedTurnId) return false
+    try {
+      await this.request('steer', { message, ...(images.length ? { images } : {}) })
+    } catch (error) {
+      if (/unknown command|not supported|cannot steer/i.test(error.message || '')) return false
+      throw error
+    }
+    return true
+  }
+
   handleInteraction(event) {
     if (!['select', 'confirm', 'input', 'editor'].includes(event.method)) {
       if (event.method === 'notify') this.emit('timeline', { type: 'system_notice', code: 'pi_notification', text: event.message || 'Pi 通知' })

@@ -339,7 +339,7 @@ export function registerRoutes(app, context) {
     return { queue: messageQueue.snapshot(request.params.taskId) }
   })
   app.post('/api/v2/tasks/:taskId/queue', async (request, reply) => {
-    const message = messageQueue.enqueue(request.params.taskId, QueueMessageInputSchema.parse(request.body))
+    const message = await messageQueue.submit(request.params.taskId, QueueMessageInputSchema.parse(request.body))
     reply.code(202)
     return { message, queue: messageQueue.snapshot(request.params.taskId) }
   })
@@ -404,7 +404,7 @@ export function registerRoutes(app, context) {
   })
   app.post('/api/v2/tasks/:taskId/cancel', async (request, reply) => {
     const agent = repository.getTaskAgent(request.params.taskId)
-    if (agent) messageQueue.pause(agent.taskId, true)
+    if (agent) messageQueue.pause(agent.taskId, true, 'stopped')
     return agent ? { canceled: await agentManager.cancel(agent.id, { all: request.body?.all === true }) } : reply.code(404).send({ error: 'agent_not_found' })
   })
   app.post('/api/v2/tasks/:taskId/attention/clear', async (request, reply) => {

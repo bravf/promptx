@@ -24,6 +24,26 @@ test('V14 数据库增量创建聊天分支记录，重开不重复建表', () =
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
 
+test('V17 数据库为暂停队列增加暂停原因并保留原状态', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'promptx-v17-queue-'))
+  const file = path.join(root, 'data.sqlite')
+  const db = openDatabase(file)
+  db.exec(`INSERT INTO projects VALUES ('p','/tmp','/tmp','p','','active','now','now','now',NULL,NULL);
+    INSERT INTO execution_environments VALUES ('e','local','/tmp','/tmp','','','',NULL,'/tmp','external','ready','now','now');
+    INSERT INTO tasks VALUES ('t','p','e','会话','active','epoch',1,'now','now','now',NULL,NULL);
+    INSERT INTO message_queue_state (task_id, paused) VALUES ('t', 1);
+    ALTER TABLE message_queue_state DROP COLUMN pause_reason;`)
+  db.pragma('user_version = 17')
+  db.close()
+  try {
+    const upgraded = openDatabase(file)
+    try {
+      assert.equal(upgraded.pragma('user_version', { simple: true }), DATABASE_VERSION)
+      assert.deepEqual(upgraded.prepare('SELECT paused, pause_reason FROM message_queue_state WHERE task_id = ?').get('t'), { paused: 1, pause_reason: 'manual' })
+    } finally { upgraded.close() }
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
 test('已经标记为 v13 但缺少 delivery_state 的已有数据库可升级且保留记录', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'promptx-v13-delivery-'))
   const file = path.join(root, 'data.sqlite')

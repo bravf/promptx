@@ -11,11 +11,11 @@ import { openDatabase } from '../db/database.js'
 
 async function fixture(t, options = {}) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'promptx-continuity-')))
-  const runtimes = [], deliveries = [], forks = []
+  const runtimes = [], deliveries = [], steers = [], forks = []
   let rejectNext = false
   let failTargetSend = false
   let targetGate
-  const registry = new ProviderRegistry(['codex', 'claude', 'pi'].map(id => ({
+  const registry = new ProviderRegistry(['codex', 'claude', 'grok', 'pi'].map(id => ({
     id, label: id, capabilities: {}, async forkSession({ nativeHandle, reply, beforeNativeFork }) {
       beforeNativeFork()
       forks.push(reply.messageId)
@@ -30,6 +30,11 @@ async function fixture(t, options = {}) {
       runtime.readHistorySnapshot = async () => ({ status: 'unsupported' })
       runtime.prepareTurn = async () => { if (targetGate && id !== 'codex') await targetGate; if (rejectNext) { rejectNext = false; throw new Error('临时断线') }; runtime.emit('handle', id === 'codex' ? { threadId: runtime.threadId } : { sessionId: runtime.sessionId }) }
       runtime.startTurn = async (content, runId) => { if (failTargetSend && id === 'claude') throw new Error('目标发送失败'); deliveries.push({ id, content, runId }); runtime.runId = runId; return { deliveryAccepted: true } }
+      if (id !== 'grok') runtime.steerTurn = async (content, clientMessageId, expectedTurnId) => {
+        if (runtime.runId !== expectedTurnId) return false
+        steers.push({ id, content, clientMessageId, expectedTurnId })
+        return true
+      }
       runtime.readQuota = async () => ({ status: 'available', windows: [{ label: '5 小时', usedPercent: 42, resetsAt: null }] })
       runtime.cancel = async () => runtime.emit('turnCanceled', { runId: runtime.runId })
       runtime.close = () => { runtime.closed = true }
@@ -55,7 +60,7 @@ async function fixture(t, options = {}) {
   const request = (method, suffix, payload, taskId = task.id) => app.inject({ method, url: `/api/v2/tasks/${taskId}/${suffix}`, ...(payload === undefined ? {} : { payload }) })
   const enqueue = (id, text = id) => request('POST', 'queue', { clientMessageId: id, content: [{ type: 'text', text }] })
   const settle = () => new Promise(resolve => setTimeout(resolve, 20))
-  return { root, task, repo, runtimes, deliveries, forks, createTask, request, enqueue, settle,
+  return { root, task, repo, runtimes, deliveries, steers, forks, createTask, request, enqueue, settle,
     get app() { return app }, holdTarget() { let release; targetGate = new Promise(resolve => { release = resolve }); return release }, failTarget() { failTargetSend = true }, reject() { rejectNext = true },
     async restart() { await app.close(); app = await createApp(appOptions); return app },
     async sweep() { app.messageQueue.sweep(); await settle() }, databasePath }
@@ -117,6 +122,78 @@ test('取消暂停后续消息；初始化失败保留队首，手动继续后�
   assert.equal(queue.paused, true)
   assert.equal(queue.messages.length, 1)
   assert.deepEqual(f.deliveries.map(delivery => delivery.runId), ['retry'])
+})
+
+test('暂停当前 Turn 后直接发送续接消息会立即启动，已有队列保持在后面', async t => {
+  const f = await fixture(t)
+  await f.enqueue('before-stop', '先停下来')
+  await f.settle()
+  await f.enqueue('pending-before-stop', '稍后再发')
+  await f.request('POST', 'cancel')
+  await f.settle()
+  assert.equal((await f.request('GET', 'queue')).json().queue.paused, true)
+
+  await f.request('POST', 'queue', { clientMessageId: 'continue', content: [{ type: 'text', text: '继续' }], behavior: 'steer' })
+  await f.settle()
+
+  assert.deepEqual(f.deliveries.map(delivery => delivery.runId), ['before-stop', 'continue'])
+  assert.equal((await f.request('GET', 'queue')).json().queue.paused, false)
+  assert.equal((await f.request('GET', 'queue')).json().queue.messages[0].clientMessageId, 'pending-before-stop')
+})
+
+test('Codex、Claude 和 Pi 的 steer 输入加入当前 Turn，Grok ACP 默认转为打断重开', async t => {
+  const f = await fixture(t)
+  await f.enqueue('codex-running')
+  await f.settle()
+  const asset = f.repo.createAsset(f.task.id, { name: 'note.txt', mimeType: 'text/plain', size: 1, sha256: 'hash', storagePath: path.join(f.root, 'note.txt') })
+  const steerInput = { clientMessageId: 'codex-steer', content: [{ type: 'file', assetId: asset.id, name: asset.name, mimeType: asset.mimeType, size: asset.size }], behavior: 'steer' }
+  assert.equal((await f.request('POST', 'queue', steerInput)).statusCode, 202)
+  assert.equal(f.deliveries.length, 1)
+  assert.equal(f.steers[0].content[0].absolutePath, asset.storagePath)
+  assert.equal(f.steers[0].expectedTurnId, 'codex-running')
+  assert.equal(f.repo.listTurns(f.task.id).length, 1)
+
+  for (const providerId of ['claude', 'pi']) {
+    const task = f.createTask(providerId)
+    await f.request('POST', 'queue', { clientMessageId: `${providerId}-running`, content: [{ type: 'text', text: '当前任务' }] }, task.id)
+    await f.settle()
+    const response = await f.request('POST', 'queue', {
+      clientMessageId: `${providerId}-steer`, content: [{ type: 'text', text: `补充 ${providerId} 指令` }], behavior: 'steer',
+    }, task.id)
+    assert.equal(response.statusCode, 202)
+    assert.equal(f.repo.listTurns(task.id).length, 1)
+  }
+
+  const grokTask = f.createTask('grok')
+  await f.request('POST', 'queue', { clientMessageId: 'grok-running', content: [{ type: 'text', text: '当前任务' }] }, grokTask.id)
+  await f.settle()
+  const grokResponse = await f.request('POST', 'queue', {
+    clientMessageId: 'grok-steer', content: [{ type: 'text', text: '补充 Grok 指令' }], behavior: 'steer',
+  }, grokTask.id)
+  assert.equal(grokResponse.statusCode, 202)
+  const grokTurns = f.repo.listTurns(grokTask.id)
+  assert.equal(grokTurns.length, 2)
+  assert.equal(grokTurns.find(turn => turn.clientMessageId === 'grok-running').status, 'canceled')
+  assert.equal(grokTurns.find(turn => turn.clientMessageId === 'grok-steer').status, 'running')
+})
+
+test('运行中的显式 interrupt 立即替换当前 Turn，保留已排队消息到新 Turn 后', async t => {
+  const f = await fixture(t)
+  await f.enqueue('running', '当前任务')
+  await f.settle()
+  await f.enqueue('waiting', '排队任务')
+  f.runtimes[0].cancel = async () => {
+    setTimeout(() => f.runtimes[0].emit('turnCanceled', { runId: 'running' }), 20)
+  }
+  const response = await f.request('POST', 'queue', {
+    clientMessageId: 'replacement', content: [{ type: 'text', text: '打断并重开' }], behavior: 'interrupt',
+  })
+  assert.equal(response.statusCode, 202)
+  assert.deepEqual(f.deliveries.map(delivery => delivery.runId), ['running', 'replacement'])
+  assert.equal((await f.request('GET', 'queue')).json().queue.messages[0].clientMessageId, 'waiting')
+  f.runtimes[0].emit('turnCompleted', { runId: 'replacement' })
+  await f.sweep()
+  assert.deepEqual(f.deliveries.map(delivery => delivery.runId), ['running', 'replacement', 'waiting'])
 })
 
 test('拒绝跨会话附件、空消息、无效输入和归档会话入队', async t => {
@@ -216,6 +293,23 @@ test('投递中崩溃的消息按 Turn 幂等身份恢复，已接受的轮次�
   assert.equal((await f.request('GET', 'queue')).json().queue.messages.length, 0)
   assert.equal(f.deliveries.length, 0)
   assert.equal((await f.request('GET', 'queue')).json().queue.paused, true)
+})
+
+test('重启后已记录的追加消息出队，投递结果未知的追加消息等待人工处理', async t => {
+  const f = await fixture(t)
+  await f.request('PATCH', 'queue', { paused: true })
+  await f.enqueue('recorded')
+  await f.enqueue('uncertain')
+  f.repo.appendTimeline(f.task.id, null, { type: 'user_message', clientMessageId: 'recorded', content: [{ type: 'text', text: 'recorded' }] })
+  const db = openDatabase(f.databasePath)
+  db.prepare("UPDATE pending_messages SET status = 'dispatching', steer_attempt = 1").run()
+  db.close()
+  await f.restart()
+  await f.request('PATCH', 'queue', { paused: false })
+  await f.sweep()
+  const messages = (await f.request('GET', 'queue')).json().queue.messages
+  assert.deepEqual(messages.map(message => [message.clientMessageId, message.status]), [['uncertain', 'failed']])
+  assert.equal(f.deliveries.length, 0)
 })
 
 test('交接仍引用托管 Worktree 时拒绝清理，即使强制清理也不能删除目录', async t => {

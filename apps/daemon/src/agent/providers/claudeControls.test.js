@@ -76,6 +76,19 @@ test('Claude 模型目录缓存到期后重新查询', async () => {
   }
 })
 
+test('Claude steer 将消息放进活动查询并标记为下一条输入', async () => {
+  const runtime = new ClaudeRuntime({ cwd: '/tmp' })
+  const pushed = []
+  runtime.inputQueue = { push: message => pushed.push(message), close() {} }
+  runtime.activeRunId = 'turn-active'
+  try {
+    assert.equal(await runtime.steerTurn([{ type: 'text', text: '追加指令' }], 'message-2', 'turn-active'), true)
+    assert.equal(pushed[0].uuid, 'message-2')
+    assert.equal(pushed[0].priority, 'next')
+    assert.equal(pushed[0].message.content, '追加指令')
+  } finally { runtime.close() }
+})
+
 
 test('Claude 只记录可确定的单轮费用，恢复会话先建立基线', async () => {
   for (const sessionId of ['', 'existing']) {

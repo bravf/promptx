@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import Database from 'better-sqlite3'
 
-export const DATABASE_VERSION = 17
+export const DATABASE_VERSION = 19
 
 export function resolveDaemonPaths() {
   const homeDir = path.resolve(process.env.PROMPTX_HOME || path.join(os.homedir(), '.promptx'))
@@ -85,6 +85,20 @@ export function openDatabase(databasePath = resolveDaemonPaths().databasePath) {
       }
       db.pragma('user_version = 17')
       version = 17
+    })()
+    if (hasTables && version === 17 && db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'message_queue_state'").get()) db.transaction(() => {
+      if (!db.pragma('table_info(message_queue_state)').some(column => column.name === 'pause_reason')) {
+        db.exec("ALTER TABLE message_queue_state ADD COLUMN pause_reason TEXT NOT NULL DEFAULT 'manual'")
+      }
+      db.pragma('user_version = 18')
+      version = 18
+    })()
+    if (hasTables && version === 18 && db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'pending_messages'").get()) db.transaction(() => {
+      if (!db.pragma('table_info(pending_messages)').some(column => column.name === 'steer_attempt')) {
+        db.exec('ALTER TABLE pending_messages ADD COLUMN steer_attempt INTEGER NOT NULL DEFAULT 0')
+      }
+      db.pragma('user_version = 19')
+      version = 19
     })()
     if (hasTables && version !== DATABASE_VERSION) {
       const error = new Error('数据库模型已更新，不支持旧数据。请停止服务后运行 pnpm data:reset，再重新启动。')
@@ -208,12 +222,14 @@ function createMessageQueue(db) {
   );
   CREATE TABLE IF NOT EXISTS message_queue_state (
     task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
-    paused INTEGER NOT NULL DEFAULT 0
+    paused INTEGER NOT NULL DEFAULT 0,
+    pause_reason TEXT NOT NULL DEFAULT 'manual'
   );
   CREATE TABLE IF NOT EXISTS pending_messages (
     sequence INTEGER PRIMARY KEY AUTOINCREMENT,
     id TEXT NOT NULL UNIQUE, task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
     client_message_id TEXT NOT NULL, content_json TEXT NOT NULL,
+    steer_attempt INTEGER NOT NULL DEFAULT 0,
     status TEXT NOT NULL CHECK(status IN ('queued', 'dispatching', 'failed', 'sent')),
     error_message TEXT NOT NULL DEFAULT '', revision INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL, updated_at TEXT NOT NULL,

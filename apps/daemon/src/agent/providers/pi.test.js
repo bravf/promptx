@@ -88,6 +88,17 @@ test('Pi 使用持久化路径恢复，模型 id 保留斜杠', async () => {
   } finally { runtime.close() }
 })
 
+test('Pi steer 使用原生 RPC 并保留消息内容', async () => {
+  const { runtime, commands } = fixture()
+  try {
+    await runtime.connect()
+    runtime.activeRunId = 'turn-active'
+    assert.equal(await runtime.steerTurn([{ type: 'text', text: '追加指令' }], 'message-2', 'turn-active'), true)
+    const steer = commands.find(command => command.type === 'steer')
+    assert.equal(steer.message, '追加指令')
+  } finally { runtime.close() }
+})
+
 test('Pi 接受 prompt 和 agent_end 均不提前结束，agent_settled 只结束一次', async () => {
   const { runtime, send } = fixture()
   const completed = []

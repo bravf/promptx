@@ -12,6 +12,8 @@ import { v2Api } from '../lib/v2Api.js'
 import { writeClipboardText } from '../lib/clipboard.js'
 import { useToolPreferences } from '../composables/useToolPreferences.js'
 import { useLayoutPreferences } from '../composables/useLayoutPreferences.js'
+import { useSendBehavior } from '../composables/useSendBehavior.js'
+import PxSelect from './PxSelect.vue'
 import { isRemoteTransport } from '../lib/transport.js'
 import ArchivedTasksSettings from './ArchivedTasksSettings.vue'
 
@@ -35,6 +37,7 @@ const layoutOptions = [
   { value: 'full', label: '铺满', description: '使用当前分栏的可用宽度，保留必要的左右留白。' },
 ]
 const { autoExpand, setAutoExpand } = useToolPreferences()
+const { sendBehavior, setSendBehavior, sendBehaviorOptions } = useSendBehavior()
 const remoteTransport = isRemoteTransport()
 const relayLoading = ref(false)
 const relaySaving = ref(false)
@@ -222,6 +225,17 @@ watch(
 
       <section v-else-if="activeSection === 'timeline' && !remoteTransport" class="mx-auto w-full max-w-2xl">
         <h2 class="theme-heading mb-5 text-lg font-semibold">执行过程</h2>
+        <div class="mt-5 border-t pt-5">
+          <label class="theme-heading mb-2 block text-sm font-medium" for="active-turn-send-behavior">运行中发送消息</label>
+          <p class="theme-muted-text mb-3 text-xs leading-5">选择会话正在运行时发送新消息的处理方式，设置保存在当前浏览器。</p>
+          <PxSelect
+            id="active-turn-send-behavior"
+            :model-value="sendBehavior"
+            :options="sendBehaviorOptions.map(({ value, label }) => ({ value, label }))"
+            @update:model-value="setSendBehavior"
+          />
+          <p class="theme-muted-text mt-2 text-xs leading-5">{{ sendBehaviorOptions.find(option => option.value === sendBehavior)?.description }}</p>
+        </div>
         <label class="flex items-start justify-between gap-4 py-3">
           <span><span class="theme-heading block text-sm font-medium">自动展开工具详情</span><span class="theme-muted-text mt-2 block text-xs leading-5">本地直连时，执行过程中的命令、文件修改等详情默认展开，包括历史记录。手动收起后保持收起，Relay 访问仍需手动展开。设置保存在当前浏览器。</span></span>
           <input type="checkbox" class="mt-1 h-4 w-4 shrink-0" :checked="autoExpand" aria-label="自动展开工具详情" @change="setAutoExpand($event.target.checked)" />

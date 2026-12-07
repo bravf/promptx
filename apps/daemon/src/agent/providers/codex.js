@@ -318,6 +318,24 @@ export class CodexRuntime extends EventEmitter {
     return { nativeTurnId: this.turnId, deliveryAccepted: true }
   }
 
+  async steerTurn(content, clientMessageId, expectedTurnId) {
+    if (!this.rpc || !this.threadId || !this.turnId || this.turnId !== expectedTurnId) return false
+    try {
+      const response = await this.rpc.request('turn/steer', {
+        threadId: this.threadId,
+        expectedTurnId: this.turnId,
+        input: buildCodexInput(content),
+        clientUserMessageId: clientMessageId,
+      })
+      const acknowledgedTurnId = response?.turn?.id || response?.turnId
+      if (acknowledgedTurnId !== expectedTurnId) throw new Error('Codex 返回了无效的 steer 确认。')
+      return true
+    } catch (error) {
+      if (/method not found|unsupported|cannot steer|turn is not active|turn.*not found/i.test(error.message || '')) return false
+      throw error
+    }
+  }
+
   onRequest(message) {
     if (['item/tool/requestUserInput', 'tool/requestUserInput'].includes(message.method)) {
       const rpc = this.rpc

@@ -19,10 +19,6 @@ function providerUserText(turn) {
   return contentText(turn.items.find((entry) => entry.item.type === 'user_message')?.item.content)
 }
 
-function localUserText(rows, turnId) {
-  return contentText(rows.find((row) => row.turnId === turnId && row.item.type === 'user_message')?.item.content)
-}
-
 function turnTimestamp(turn) {
   const value = Date.parse(turn.startedAt || turn.createdAt || turn.finishedAt || '')
   return Number.isFinite(value) ? value : null
@@ -116,48 +112,58 @@ function matchProviderTurns(settled, localTurns, localRows, getAsset) {
   const byRuntime = new Map()
   const byClient = new Map()
   const byText = new Map()
+  const byUserClient = new Map()
   for (const turn of orderedLocal) {
     if (turn.providerPromptId) byPrompt.set(turn.providerPromptId, turn)
     if (turn.nativeTurnId) byRuntime.set(turn.nativeTurnId, turn)
     if (turn.clientMessageId) byClient.set(turn.clientMessageId, turn)
-    const text = localUserText(localRows, turn.id)
-    const user = localRows.find(row => row.turnId === turn.id && row.item.type === 'user_message')?.item
-    const providerText = getAsset && user?.content.some(block => block.type === 'file')
-      ? contentText(user.content.map(block => {
+  }
+  const localUsers = localRows.filter(row => row.item.type === 'user_message')
+  for (const row of localUsers) {
+    const turn = orderedLocal.find(candidate => candidate.id === row.turnId)
+    if (!turn) continue
+    if (row.item.clientMessageId) byUserClient.set(row.item.clientMessageId, turn)
+    const text = contentText(row.item.content)
+    const providerText = getAsset && row.item.content.some(block => block.type === 'file')
+      ? contentText(row.item.content.map(block => {
         if (block.type !== 'file') return block
         const asset = getAsset(block.assetId)
         return asset?.taskId === turn.taskId ? { type: 'text', text: filePromptText({ ...asset, absolutePath: asset.storagePath }) } : block
       })) : ''
     for (const candidateText of new Set([text, providerText].filter(Boolean))) {
-      byText.set(candidateText, [...(byText.get(candidateText) || []), turn])
+      byText.set(candidateText, [...(byText.get(candidateText) || []), { row, turn }])
     }
   }
 
   const matched = new Map()
-  const used = new Set()
-  const bind = (providerTurn, localTurn) => {
-    if (!localTurn || used.has(localTurn.id)) return false
-    matched.set(providerTurn.sourceTurnId, localTurn)
-    used.add(localTurn.id)
-    return true
-  }
+  const usedLocalUsers = new Set()
 
   for (const turn of settled) {
     const promptId = turn.providerPromptId || turn.sourceTurnId
     const exact = byPrompt.get(promptId)
       || byRuntime.get(turn.runtimeTurnId || turn.sourceTurnId)
       || byClient.get(firstUserClientId(turn))
-    if (bind(turn, exact)) continue
+      || byUserClient.get(firstUserClientId(turn))
+    if (exact) {
+      matched.set(turn.sourceTurnId, exact)
+      const user = localUsers.find(row => row.turnId === exact.id && row.item.clientMessageId === firstUserClientId(turn))
+      if (user) usedLocalUsers.add(user)
+      continue
+    }
 
     // 旧 Provider 记录没有透传 clientMessageId 时，才使用文本和时间绑定。
     const text = providerUserText(turn)
-    const candidates = (byText.get(text) || []).filter((candidate) => !used.has(candidate.id))
+    const candidates = (byText.get(text) || []).filter(candidate => !usedLocalUsers.has(candidate.row))
     const providerTime = turnTimestamp(turn)
     const timed = providerTime === null ? [] : candidates
-      .map((candidate) => ({ candidate, distance: Math.abs((turnTimestamp(candidate) ?? Number.POSITIVE_INFINITY) - providerTime) }))
+      .map(candidate => ({ candidate, distance: Math.abs((Date.parse(candidate.row.timestamp || '') || turnTimestamp(candidate.turn) || Number.POSITIVE_INFINITY) - providerTime) }))
       .filter(({ distance }) => Number.isFinite(distance) && distance <= LEGACY_MATCH_TIME_WINDOW_MS)
       .sort((left, right) => left.distance - right.distance)
-    bind(turn, timed[0]?.candidate || (text && candidates.length === 1 ? candidates[0] : null))
+    const candidate = timed[0]?.candidate || (text && candidates.length === 1 ? candidates[0] : null)
+    if (candidate) {
+      matched.set(turn.sourceTurnId, candidate.turn)
+      usedLocalUsers.add(candidate.row)
+    }
   }
   return matched
 }

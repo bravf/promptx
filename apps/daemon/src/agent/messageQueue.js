@@ -15,11 +15,18 @@ export class MessageQueue {
     db.prepare(`UPDATE pending_messages SET status = 'sent' WHERE status = 'dispatching' AND EXISTS (
       SELECT 1 FROM agent_turns t WHERE t.task_id = pending_messages.task_id
       AND t.client_message_id = pending_messages.client_message_id AND t.delivery_state = 'accepted')`).run()
-    db.prepare(`INSERT INTO message_queue_state (task_id, paused)
-      SELECT DISTINCT task_id, 1 FROM agent_turns WHERE status IN ('queued', 'running')
-      ON CONFLICT(task_id) DO UPDATE SET paused = 1`).run()
+    db.prepare(`INSERT INTO message_queue_state (task_id, paused, pause_reason)
+      SELECT DISTINCT task_id, 1, 'stopped' FROM agent_turns WHERE status IN ('queued', 'running')
+      ON CONFLICT(task_id) DO UPDATE SET paused = 1, pause_reason = 'stopped'`).run()
+    db.prepare(`UPDATE pending_messages SET status = 'sent' WHERE status = 'dispatching' AND steer_attempt = 1 AND EXISTS (
+      SELECT 1 FROM agent_timeline_rows r WHERE r.task_id = pending_messages.task_id AND r.item_type = 'user_message'
+      AND json_extract(r.item_json, '$.clientMessageId') = pending_messages.client_message_id)`).run()
+    db.prepare(`UPDATE pending_messages SET status = 'failed', error_message = '追加消息的投递结果未知，请核对会话后编辑重发或删除。'
+      WHERE status = 'dispatching' AND steer_attempt = 1`).run()
     this.unsubscribe = eventHub.subscribeAll(event => {
-      if (event.type === 'turn' && ['failed', 'canceled'].includes(event.turn.status)) this.pause(event.turn.taskId, true)
+      if (event.type === 'turn' && ['failed', 'canceled'].includes(event.turn.status)) {
+        this.pause(event.turn.taskId, true, event.turn.status === 'canceled' ? 'stopped' : 'failed')
+      }
       const taskId = event.turn?.taskId || event.agent?.taskId
       if (taskId && ['turn', 'agent'].includes(event.type)) queueMicrotask(() => { if (!this.closed) void this.drain(taskId) })
     })
@@ -36,7 +43,8 @@ export class MessageQueue {
   }
 
   snapshot(taskId) {
-    return { paused: Boolean(this.db.prepare('SELECT paused FROM message_queue_state WHERE task_id = ?').get(taskId)?.paused),
+    const queueState = this.db.prepare('SELECT paused, pause_reason FROM message_queue_state WHERE task_id = ?').get(taskId)
+    return { paused: Boolean(queueState?.paused), pauseReason: queueState?.pause_reason || '',
       messages: this.db.prepare("SELECT * FROM pending_messages WHERE task_id = ? AND status != 'sent' ORDER BY sequence").all(taskId).map(mapMessage) }
   }
 
@@ -76,6 +84,91 @@ export class MessageQueue {
     return message
   }
 
+  async submit(taskId, { clientMessageId, content, behavior = 'queue' }) {
+    if (behavior === 'queue') return this.enqueue(taskId, { clientMessageId, content })
+    this.context(taskId)
+
+    while (this.operations.has(taskId)) await this.operations.get(taskId).catch(() => {})
+    const operation = Promise.resolve().then(() => this.dispatchDirect(taskId, { clientMessageId, content, behavior })).finally(() => {
+      if (this.operations.get(taskId) === operation) this.operations.delete(taskId)
+      if (!this.closed) this.scheduleDrain(taskId)
+    })
+    this.operations.set(taskId, operation)
+    return operation
+  }
+
+  async dispatchDirect(taskId, { clientMessageId, content, behavior }) {
+    const existing = this.db.prepare('SELECT * FROM pending_messages WHERE task_id = ? AND client_message_id = ?').get(taskId, clientMessageId)
+    const agent = this.context(taskId)
+    this.validateContent(taskId, content)
+
+    const now = new Date().toISOString()
+    if (existing) {
+      if (JSON.stringify(JSON.parse(existing.content_json)) !== JSON.stringify(content)) {
+        throw failure('相同消息 ID 对应的内容不一致，请刷新后重试。')
+      }
+      if (existing.steer_attempt && existing.status === 'failed') throw failure(existing.error_message)
+      if (['dispatching', 'sent'].includes(existing.status)) return mapMessage(existing)
+      this.db.prepare(`UPDATE pending_messages SET status = 'dispatching', error_message = '', revision = revision + 1, updated_at = ?
+        WHERE id = ?`).run(now, existing.id)
+    } else {
+      if (this.snapshot(taskId).messages.length >= 50) throw failure('待发消息最多保留 50 条，请先处理队列。')
+      this.db.prepare(`INSERT INTO pending_messages (id, task_id, client_message_id, content_json, status, created_at, updated_at)
+        VALUES (?, ?, ?, ?, 'dispatching', ?, ?)`).run(randomUUID(), taskId, clientMessageId, JSON.stringify(content), now, now)
+    }
+    const row = this.db.prepare('SELECT * FROM pending_messages WHERE task_id = ? AND client_message_id = ?').get(taskId, clientMessageId)
+    this.publish(taskId)
+    const activeTurn = this.agentManager.activeTurns.get(agent.id)
+    if (!activeTurn && this.agentManager.isBusy(agent.id)) {
+      this.db.prepare("UPDATE pending_messages SET status = 'queued', updated_at = ? WHERE id = ?")
+        .run(new Date().toISOString(), row.id)
+      this.publish(taskId)
+      return mapMessage(this.db.prepare('SELECT * FROM pending_messages WHERE id = ?').get(row.id))
+    }
+
+    try {
+      if (activeTurn && behavior === 'steer') {
+        this.db.prepare('UPDATE pending_messages SET steer_attempt = 1 WHERE id = ?').run(row.id)
+        const result = await this.agentManager.steerTurn(agent.id, { clientMessageId, content })
+        if (result.status === 'accepted') {
+          this.db.prepare("UPDATE pending_messages SET status = 'sent', error_message = '', updated_at = ? WHERE id = ?")
+            .run(new Date().toISOString(), row.id)
+          this.publish(taskId)
+          return mapMessage(this.db.prepare('SELECT * FROM pending_messages WHERE id = ?').get(row.id))
+        }
+        this.db.prepare('UPDATE pending_messages SET steer_attempt = 0 WHERE id = ?').run(row.id)
+      }
+
+      if (activeTurn && this.agentManager.activeTurns.get(agent.id)?.id === activeTurn.id) {
+        this.pause(taskId, true, 'stopped')
+        await this.agentManager.cancel(agent.id)
+        if (this.agentManager.activeTurns.get(agent.id)?.id === activeTurn.id) {
+          let unsubscribe
+          try {
+            await withTimeout(() => new Promise(resolve => {
+              if (this.agentManager.activeTurns.get(agent.id)?.id !== activeTurn.id) return resolve()
+              unsubscribe = this.eventHub.subscribe(agent.id, event => {
+                if (event.type === 'turn' && event.turn.id === activeTurn.id && ['completed', 'failed', 'canceled'].includes(event.turn.status)) resolve()
+              })
+            }), 15000, '等待当前 Turn 停止')
+          } finally { unsubscribe?.() }
+        }
+      }
+      const turn = await this.agentManager.startTurn(agent.id, { clientMessageId, input: { content } })
+      if (!turn) throw new Error('Agent 没有接受这条消息。')
+      if (this.snapshot(taskId).pauseReason === 'stopped') this.pause(taskId, false)
+      this.db.prepare("UPDATE pending_messages SET status = ?, error_message = '', updated_at = ? WHERE id = ?")
+        .run(turn.deliveryState === 'accepted' ? 'sent' : 'dispatching', new Date().toISOString(), row.id)
+      this.publish(taskId)
+      return mapMessage(this.db.prepare('SELECT * FROM pending_messages WHERE id = ?').get(row.id))
+    } catch (error) {
+      this.db.prepare("UPDATE pending_messages SET status = 'failed', error_message = ?, updated_at = ? WHERE id = ?")
+        .run(error.message, new Date().toISOString(), row.id)
+      this.pause(taskId, true, 'failed')
+      throw error
+    }
+  }
+
   edit(taskId, id, { revision, content }) {
     this.context(taskId)
     const saved = this.db.prepare('SELECT client_message_id FROM pending_messages WHERE task_id = ? AND id = ?').get(taskId, id)
@@ -83,7 +176,7 @@ export class MessageQueue {
       throw failure('此消息已有投递尝试，请先确认结果；可删除队列记录后以新消息重新发送。')
     }
     this.validateContent(taskId, content)
-    const result = this.db.prepare(`UPDATE pending_messages SET content_json = ?, status = 'queued', error_message = '',
+    const result = this.db.prepare(`UPDATE pending_messages SET content_json = ?, status = 'queued', steer_attempt = 0, error_message = '',
       revision = revision + 1, updated_at = ? WHERE task_id = ? AND id = ? AND revision = ? AND status IN ('queued', 'failed')`)
       .run(JSON.stringify(content), new Date().toISOString(), taskId, id, revision)
     if (!result.changes) throw failure('消息已变化或正在发送，请刷新后重试。')
@@ -99,10 +192,12 @@ export class MessageQueue {
     return this.snapshot(taskId)
   }
 
-  pause(taskId, paused) {
+  pause(taskId, paused, reason = 'manual') {
     if (!this.repository.getTask(taskId)) return
-    this.db.prepare('INSERT INTO message_queue_state (task_id, paused) VALUES (?, ?) ON CONFLICT(task_id) DO UPDATE SET paused = excluded.paused').run(taskId, paused ? 1 : 0)
-    if (!paused) this.db.prepare("UPDATE pending_messages SET status = 'queued', error_message = '' WHERE task_id = ? AND status = 'failed'").run(taskId)
+    this.db.prepare(`INSERT INTO message_queue_state (task_id, paused, pause_reason) VALUES (?, ?, ?)
+      ON CONFLICT(task_id) DO UPDATE SET paused = excluded.paused, pause_reason = excluded.pause_reason`)
+      .run(taskId, paused ? 1 : 0, paused ? reason : '')
+    if (!paused) this.db.prepare("UPDATE pending_messages SET status = 'queued', error_message = '' WHERE task_id = ? AND status = 'failed' AND steer_attempt = 0").run(taskId)
     this.publish(taskId)
     if (!paused) void this.drain(taskId)
     return this.snapshot(taskId)
@@ -121,16 +216,20 @@ export class MessageQueue {
   drain(taskId) {
     if (this.closed || this.operations.has(taskId)) return this.operations.get(taskId)
     const operation = this.dispatch(taskId).catch(() => {}).finally(() => {
-      this.operations.delete(taskId)
+      if (this.operations.get(taskId) === operation) this.operations.delete(taskId)
       if (this.closed) return
-      const agent = this.repository.getTaskAgent(taskId)
-      const state = this.snapshot(taskId)
-      if (agent && this.repository.getTask(taskId)?.lifecycle === 'active' && this.repository.getProject(agent.projectId)?.lifecycle === 'active' && !state.paused && state.messages[0]?.status === 'queued' && !this.agentManager.isBusy(agent.id)) {
-        setTimeout(() => { if (!this.closed) void this.drain(taskId) }, 25).unref()
-      }
+      this.scheduleDrain(taskId)
     })
     this.operations.set(taskId, operation)
     return operation
+  }
+
+  scheduleDrain(taskId) {
+    const agent = this.repository.getTaskAgent(taskId)
+    const state = this.snapshot(taskId)
+    if (agent && this.repository.getTask(taskId)?.lifecycle === 'active' && this.repository.getProject(agent.projectId)?.lifecycle === 'active' && !state.paused && state.messages[0]?.status === 'queued' && !this.agentManager.isBusy(agent.id)) {
+      setTimeout(() => { if (!this.closed) void this.drain(taskId) }, 25).unref()
+    }
   }
 
   async reconcile(row, agent) {
@@ -181,7 +280,7 @@ export class MessageQueue {
       }
       if (disposition === 'unknown') {
         this.db.prepare("UPDATE pending_messages SET status = 'failed', error_message = '投递结果尚无法确认，已暂停。请检查原生会话后再处理此消息，避免重复执行。' WHERE id = ?").run(row.id)
-        this.pause(taskId, true)
+        this.pause(taskId, true, 'failed')
         return
       }
       this.db.prepare("UPDATE pending_messages SET status = 'queued' WHERE id = ?").run(row.id)
@@ -200,7 +299,7 @@ export class MessageQueue {
       const turn = this.repository.getTurnByClientMessage(taskId, row.clientMessageId)
       this.db.prepare('UPDATE pending_messages SET status = ?, error_message = ? WHERE id = ?')
         .run(turn?.deliveryState === 'accepted' ? 'sent' : 'failed', error.message, row.id)
-      this.pause(taskId, true)
+      this.pause(taskId, true, 'failed')
     }
     this.publish(taskId)
   }

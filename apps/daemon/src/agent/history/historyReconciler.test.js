@@ -96,6 +96,28 @@ test('本地已有用户占位但 Provider Turn 后续完成时补齐回复', ()
   assert.equal(result.rows.find((row) => row.sourceTurnId === 't2' && row.item.type === 'assistant_message')?.item.text, '完整答复 二')
 })
 
+test('同一个本地 Turn 可关联 Pi steer 产生的后续 Provider prompt', () => {
+  const first = providerTurn('pi-first', '先读文件')
+  const steered = providerTurn('pi-steered', '然后运行测试', '测试通过')
+  const local = localTurn('local-1', 'pi-run', 'first-client-id', '2026-09-04T10:00:00.000Z')
+  local.providerPromptId = 'pi-first'
+  const rows = localRows(local, '先读文件', '最终答复')
+  rows.splice(1, 0, {
+    seq: 2,
+    turnId: local.id,
+    timestamp: '2026-09-04T10:00:00.500Z',
+    item: { type: 'user_message', clientMessageId: 'steer-client-id', content: [{ type: 'text', text: '然后运行测试' }] },
+  })
+  const result = reconcileHistory({
+    snapshot: { sourceId: 'pi-session', turns: [first, steered] },
+    localTurns: [local],
+    localRows: rows,
+  })
+  assert.equal(result.changed, true)
+  assert.equal(result.turns.find(turn => turn.sourceTurnId === 'pi-steered').localTurnId, local.id)
+  assert.equal(result.rows.some(row => row.item.type === 'user_message' && row.item.clientMessageId === 'steer-client-id'), false)
+})
+
 test('已有过程消息时仍补齐 Provider 后续落盘的最终回复', () => {
   const completed = providerTurn('t1', '继续', '最终答复')
   completed.items.splice(1, 0, {

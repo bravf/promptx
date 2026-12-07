@@ -6,6 +6,7 @@ import PxSelect from './PxSelect.vue'
 import PxButton from './PxButton.vue'
 import PxIconButton from './PxIconButton.vue'
 import { useLayoutPreferences } from '../composables/useLayoutPreferences.js'
+import { useSendBehavior } from '../composables/useSendBehavior.js'
 
 const { contentWidthClass } = useLayoutPreferences()
 
@@ -34,6 +35,7 @@ const attachments = ref([])
 const submitting = ref(false)
 const dragging = ref(false)
 const preview = ref(null)
+const { sendBehavior, sendBehaviorOptions } = useSendBehavior()
 
 const uploading = computed(() => attachments.value.some((item) => item.status === 'uploading'))
 const sendDisabled = computed(() => {
@@ -225,7 +227,7 @@ async function submit() {
   await nextTick()
   resizeTextarea()
   try {
-    await props.onSubmit(content)
+    await props.onSubmit(content, props.running ? sendBehavior.value : 'steer')
     submittedAttachments.forEach(releaseAttachment)
   } catch {
     if (!text.value && !attachments.value.length) {
@@ -311,7 +313,7 @@ defineExpose({ restoreDraft })
     <div class="composer-toolbar flex min-h-11 flex-wrap items-center justify-between gap-2 px-2 pb-2 pt-1">
       <div class="composer-controls flex min-w-0 flex-1 items-center gap-1">
         <input ref="fileInput" class="hidden" type="file" multiple @change="handleFileInput" />
-        <PxIconButton class="composer-control-button h-7 w-7" label="添加图片或文件" :disabled="running || attachments.length >= MAX_ATTACHMENTS" @click="chooseFiles"><PhPaperclip class="h-4 w-4" /></PxIconButton>
+        <PxIconButton class="composer-control-button h-7 w-7" label="添加图片或文件" :disabled="attachments.length >= MAX_ATTACHMENTS" @click="chooseFiles"><PhPaperclip class="h-4 w-4" /></PxIconButton>
         <span v-if="dragging" class="theme-muted-text text-[10px]">松开以添加附件</span>
         <span v-if="controlLoading && !control" role="status" class="theme-muted-text flex items-center gap-1 text-xs">
           <PhCircleNotch class="h-3.5 w-3.5 shrink-0 animate-spin" />正在加载模型与强度
@@ -356,7 +358,7 @@ defineExpose({ restoreDraft })
           </svg>
         </div>
         <PxIconButton v-if="running" class="h-8 w-8" label="停止" @click="emit('cancel')"><PhStopCircle class="h-4 w-4" /></PxIconButton>
-        <PxIconButton class="composer-send-button h-8 w-8" :label="blockedReason || (running ? '加入待发队列' : '发送')" :disabled="sendDisabled" @click="submit">
+        <PxIconButton class="composer-send-button h-8 w-8" :label="blockedReason || ('发送')" :disabled="sendDisabled" @click="submit">
           <PhCircleNotch v-if="submitting" class="h-4 w-4 animate-spin" />
           <PhPaperPlaneTilt v-else class="h-4 w-4" />
         </PxIconButton>

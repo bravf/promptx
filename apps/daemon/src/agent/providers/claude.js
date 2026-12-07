@@ -246,6 +246,16 @@ export class ClaudeRuntime extends EventEmitter {
     return { nativeTurnId: clientMessageId }
   }
 
+  async steerTurn(content, clientMessageId, expectedTurnId) {
+    const inputQueue = this.inputQueue
+    if (!inputQueue || this.activeRunId !== expectedTurnId || this.cancelRequested || this.closing) return false
+    const message = await buildClaudeUserMessage(content, clientMessageId)
+    message.priority = 'next'
+    if (this.inputQueue !== inputQueue || this.activeRunId !== expectedTurnId || this.cancelRequested || this.closing) return false
+    inputQueue.push(message)
+    return true
+  }
+
   async consume(stream, controller) {
     try {
       for await (const message of stream) {
@@ -384,6 +394,7 @@ export class ClaudeRuntime extends EventEmitter {
   async cancel() {
     if (!this.runningQuery?.interrupt) return
     this.cancelRequested = true
+    if (this.inputQueue) this.inputQueue.values = this.inputQueue.values.filter(message => message.priority !== 'next')
     this.interactions.expire('任务已取消。')
     try {
       await this.runningQuery.interrupt()

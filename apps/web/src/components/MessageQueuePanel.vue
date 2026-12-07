@@ -11,7 +11,7 @@ const error = ref('')
 const saving = ref(false)
 const delayedQueueVisible = ref(false)
 const visibleMessages = computed(() => queue.value.messages.filter(message => message.status !== 'dispatching'))
-const panelVisible = computed(() => Boolean(queue.value.paused || error.value || delayedQueueVisible.value))
+const panelVisible = computed(() => Boolean(error.value || (visibleMessages.value.length && (queue.value.paused || delayedQueueVisible.value))))
 let visibilityTimer
 let visibilityTimerMode = ''
 function clearVisibilityTimer() {

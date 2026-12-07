@@ -290,6 +290,22 @@ export class AgentManager {
     return { requests: this.getPendingInteractions(agentId) }
   }
 
+  resolveProviderContent(taskId, content) {
+    return content.map((block) => {
+      if (block.type === 'text') return block
+      const asset = this.repository.getAsset(block.assetId)
+      if (!asset || asset.taskId !== taskId) throw new Error(`附件不存在或不属于当前会话：${block.name}`)
+      if (block.type === 'image' && !asset.mimeType.startsWith('image/')) throw new Error(`附件不是图片：${asset.name}`)
+      return {
+        ...block,
+        name: asset.name,
+        mimeType: asset.mimeType,
+        size: asset.size,
+        absolutePath: asset.storagePath,
+      }
+    })
+  }
+
   async startTurn(agentId, input, displayContent = null) {
     let agent = this.repository.getAgent(agentId)
     if (!agent) throw new Error('Agent 不存在。')
@@ -309,19 +325,7 @@ export class AgentManager {
       error.statusCode = 409
       throw error
     }
-    const providerContent = input.input.content.map((block) => {
-      if (block.type === 'text') return block
-      const asset = this.repository.getAsset(block.assetId)
-      if (!asset || asset.taskId !== agent.taskId) throw new Error(`附件不存在或不属于当前会话：${block.name}`)
-      if (block.type === 'image' && !asset.mimeType.startsWith('image/')) throw new Error(`附件不是图片：${asset.name}`)
-      return {
-        ...block,
-        name: asset.name,
-        mimeType: asset.mimeType,
-        size: asset.size,
-        absolutePath: asset.storagePath,
-      }
-    })
+    const providerContent = this.resolveProviderContent(agent.taskId, input.input.content)
     let runtime = null
     this.preparingTurns.add(agentId)
     try {
@@ -400,6 +404,22 @@ export class AgentManager {
         runtime.releaseThreadWriter()
       }
     }
+  }
+
+  async steerTurn(agentId, { clientMessageId, content }) {
+    const turn = this.activeTurns.get(agentId)
+    const runtime = this.runtimes.get(agentId)
+    if (!turn || typeof runtime?.steerTurn !== 'function') return { status: 'unavailable' }
+    const providerContent = this.resolveProviderContent(turn.taskId, content)
+    const accepted = await this.runtimeOperation(agentId, runtime,
+      () => runtime.steerTurn(providerContent, clientMessageId, turn.nativeTurnId || turn.clientMessageId), '发送到当前 Turn')
+    if (!accepted) return { status: 'unavailable' }
+    this.commitTimeline({
+      agentId,
+      turnId: turn.id,
+      item: { type: 'user_message', clientMessageId, content },
+    })
+    return { status: 'accepted', turnId: turn.id }
   }
 
   async getControlState(agentId) {
