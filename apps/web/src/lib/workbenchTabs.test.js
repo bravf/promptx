@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { closeEmptyGroup, closeTab, createLayout, findNode, groups, layoutRects, moveTab, openTab, restoreWorkbenchLayout, splitGroup } from './workbenchTabs.js'
+import { closeEmptyGroup, closeTab, createLayout, findNode, groups, layoutRects, moveTab, openTab, restoreWorkbenchLayout, rightNeighborGroupId, splitGroup } from './workbenchTabs.js'
 
 test('同一会话的文件共用浏览标签，并保留最新路径和行号', () => {
   const layout = createLayout()
@@ -28,6 +28,19 @@ test('本次 Diff 使用独立标签，按 Turn 隔离并在刷新布局后保�
   const restored = restoreWorkbenchLayout({ version: 2, layout }, [{ id: 'a' }])
   assert.equal(restored.root.tabs.find(tab => tab.id === first).turnId, 'turn-1')
   assert.equal(restored.root.tabs.find(tab => tab.id === second).turnId, 'turn-2')
+})
+
+test('查找 Timeline 右侧紧邻分区，并优先复用重叠最大或当前聚焦的右侧分区', () => {
+  const layout = createLayout()
+  const left = layout.root.id
+  assert.equal(rightNeighborGroupId(layout, left), '')
+
+  const right = splitGroup(layout, left, 'right')
+  assert.equal(rightNeighborGroupId(layout, left), right)
+
+  const lowerRight = splitGroup(layout, right, 'bottom')
+  assert.equal(rightNeighborGroupId(layout, left), lowerRight)
+  assert.equal(rightNeighborGroupId(layout, right), '')
 })
 
 test('图表按会话和路径去重，切源码及跨区移动保留同一标签', () => {

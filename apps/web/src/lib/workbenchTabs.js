@@ -110,6 +110,21 @@ export function layoutRects(root) {
   walk(root, { x: 0, y: 0, w: 100, h: 100 })
   return { leaves, dividers }
 }
+export function rightNeighborGroupId(layout, groupId) {
+  const leaves = layoutRects(layout.root).leaves
+  const source = leaves.find(leaf => leaf.group.id === groupId)
+  if (!source) return ''
+
+  const sourceRight = source.x + source.w
+  const candidates = leaves.flatMap(leaf => {
+    if (leaf.group.id === groupId || Math.abs(leaf.x - sourceRight) > 0.01) return []
+    const overlap = Math.min(source.y + source.h, leaf.y + leaf.h) - Math.max(source.y, leaf.y)
+    if (overlap <= 0.01) return []
+    return [{ groupId: leaf.group.id, overlapRatio: overlap / Math.min(source.h, leaf.h), focused: leaf.group.id === layout.focusedId }]
+  })
+  candidates.sort((left, right) => right.overlapRatio - left.overlapRatio || Number(right.focused) - Number(left.focused))
+  return candidates[0]?.groupId || ''
+}
 export function restoreWorkbenchLayout(raw, tasks) {
   try {
     const saved = typeof raw === 'string' ? JSON.parse(raw) : raw

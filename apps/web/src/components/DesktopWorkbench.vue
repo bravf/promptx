@@ -1,7 +1,7 @@
 <script setup>
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, provide, ref, watch } from 'vue'
 import { PhArrowDown, PhArrowLeft, PhArrowRight, PhArrowUp, PhChartLine, PhColumns, PhGitDiff, PhFiles, PhInfo, PhCircleNotch, PhChat, PhRows, PhGear, PhTerminalWindow, PhX } from '@phosphor-icons/vue'
-import { closeEmptyGroup, closeTab, createLayout, findNode, groups, layoutRects, moveTab, openTab, restoreWorkbenchLayout, splitGroup, WORKBENCH_STORAGE_KEY } from '../lib/workbenchTabs.js'
+import { closeEmptyGroup, closeTab, createLayout, findNode, groups, layoutRects, moveTab, openTab, restoreWorkbenchLayout, rightNeighborGroupId, splitGroup, tabId, WORKBENCH_STORAGE_KEY } from '../lib/workbenchTabs.js'
 import { sessionActivity } from '../lib/backgroundTaskPresentation.js'
 import { useTheme } from '../composables/useTheme.js'
 import TaskTimelinePane from './TaskTimelinePane.vue'
@@ -95,12 +95,18 @@ function openResource(taskId, request, sourceGroupId) {
   const state = layout.value
   if (!state || !taskFor(taskId)) return
   const source = sourceGroupId || state.focusedId
-  const id = openTab(state, {
+  const tab = {
     type: request.type || (request.turnId ? 'turn-diff' : request.intent === 'diff' ? 'diff' : 'files'),
     taskId,
     ...(request.path ? { path: request.path, line: request.line || null } : {}),
     ...(request.turnId ? { turnId: request.turnId } : {}),
-  }, source)
+  }
+  const existingGroup = groups(state.root).find(group => group.tabs.some(item => item.id === tabId(tab)))
+  let targetGroupId = existingGroup?.id || source
+  if (!existingGroup && !props.mobile) {
+    targetGroupId = rightNeighborGroupId(state, source) || splitGroup(state, source, 'right') || source
+  }
+  const id = openTab(state, tab, targetGroupId)
   if (request.terminalId) {
     const tab = groups(state.root).flatMap(group => group.tabs).find(tab => tab.id === id)
     updateSelection(id, { terminalId: request.terminalId, terminalSelection: (tab?.terminalSelection || 0) + 1 })
