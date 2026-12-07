@@ -63,7 +63,16 @@ export const TimelineItemSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('error'), code: z.string(), message: z.string() }),
   z.object({ type: z.literal('provider_switch'), fromProvider: z.string(), toProvider: z.string(), fromSessionId: z.string(), toSessionId: z.string(), text: z.string(), context: z.record(z.string(), z.unknown()) }),
-  z.object({ type: z.literal('system_notice'), code: z.string(), text: z.string() }),
+  z.object({
+    type: z.literal('system_notice'),
+    code: z.string(),
+    text: z.string(),
+    fileChanges: z.array(z.object({
+      path: z.string(),
+      additions: z.number().int().nonnegative(),
+      deletions: z.number().int().nonnegative(),
+    })).optional(),
+  }),
 ])
 
 export const TimelineRowSchema = z.object({

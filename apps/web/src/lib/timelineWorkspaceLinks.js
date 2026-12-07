@@ -62,8 +62,7 @@ function decodedHref(value) {
 
 export function workspaceLinkForHref(value, workspaceCwd = '') {
   let href = decodedHref(value)
-  const hasExternalScheme = /^[a-z][a-z\d+.-]*:/i.test(href) && !/^[a-z]:[\\/]/i.test(href)
-  if (!href || href.startsWith('#') || hasExternalScheme) return null
+  if (!href || href.startsWith('#')) return null
 
   let line = null
   const lineMatch = href.match(/#L(\d+)(?:C\d+)?$/i)
@@ -78,6 +77,9 @@ export function workspaceLinkForHref(value, workspaceCwd = '') {
       href = href.slice(0, locationMatch.index)
     }
   }
+
+  const hasExternalScheme = /^[a-z][a-z\d+.-]*:/i.test(href) && !/^[a-z]:[\\/]/i.test(href)
+  if (hasExternalScheme) return null
 
   const filePath = normalizePath(href, workspaceCwd)
   return filePath ? { path: filePath, intent: 'file', line } : null

@@ -30,6 +30,46 @@ test('修改片段、ACP diff 和未知 MCP 参数保留，二进制不混入正
   assert.ok(JSON.stringify(unknown).length < 1000)
 })
 
+test('Codex 文件变更摘要保留每次补丁的增删行数', () => {
+  const item = toolSummary({
+    name: '文件修改',
+    detail: {
+      type: 'fileChange',
+      changes: [{
+        path: '/workspace/src/App.vue',
+        kind: { type: 'update' },
+        diff: '@@ -12 +12 @@\n-旧标题\n+新标题',
+      }],
+    },
+  })
+  assert.equal(item.paths[0].path, '/workspace/src/App.vue')
+  assert.equal(item.paths[0].additions, 1)
+  assert.equal(item.paths[0].deletions, 1)
+})
+
+test('Claude 编辑和 ACP 写入调用保留文件与可推导的行数', () => {
+  const claude = toolSummary({
+    name: 'Edit',
+    detail: { type: 'claude_tool', input: { file_path: '/workspace/App.vue', old_string: '旧标题', new_string: '新标题' } },
+  })
+  assert.deepEqual(claude.paths, [{ path: '/workspace/App.vue', additions: 1, deletions: 1 }])
+
+  const claudeMultiEdit = toolSummary({
+    name: 'MultiEdit',
+    detail: { type: 'claude_tool', input: { file_path: '/workspace/App.vue', edits: [
+      { old_string: '甲', new_string: '乙' },
+      { old_string: '旧行一\n旧行二', new_string: '新行' },
+    ] } },
+  })
+  assert.deepEqual(claudeMultiEdit.paths, [{ path: '/workspace/App.vue', additions: 2, deletions: 3 }])
+
+  const acp = toolSummary({
+    name: 'Write',
+    detail: { type: 'acp_tool', kind: 'write', rawInput: { target_file: '/workspace/README.md' } },
+  })
+  assert.deepEqual(acp.paths, [{ path: '/workspace/README.md' }])
+})
+
 test('摘要不携带大 metadata、错误、输出，空结果与缺失结果分开', () => {
   const item = presentTimelineItem({ type: 'tool_call', callId: 'x', name: 'Bash', status: 'failed', metadata: { large: 'x'.repeat(1e6) }, error: { message: '错'.repeat(10000) }, detail: { input: { command: 'a'.repeat(10000) }, output: 'b'.repeat(1e6) } })
   assert.ok(Buffer.byteLength(JSON.stringify(item)) < 2048)

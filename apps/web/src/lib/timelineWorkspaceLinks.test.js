@@ -23,6 +23,11 @@ test('将 Timeline Markdown 中的工作区文件链接转换为抽屉目标', (
     intent: 'file',
     line: 27,
   })
+  assert.deepEqual(workspaceLinkForHref('docs/README.md:2', '/code/demo'), {
+    path: 'docs/README.md',
+    intent: 'file',
+    line: 2,
+  })
   assert.deepEqual(workspaceLinkForHref('/Users/bravf/code/plane-shooter/art/player-plane-preview.png', '/Users/bravf/code/plane-shooter'), {
     path: 'art/player-plane-preview.png',
     intent: 'file',

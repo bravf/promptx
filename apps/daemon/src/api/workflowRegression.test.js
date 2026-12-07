@@ -205,6 +205,57 @@ test('QA-FILE-01 非 Git 目录的 API 可正常返回不可用状态', async (t
   assert.equal(response.json().git.available, false)
 })
 
+test('会话文件 Diff API 仅返回对应 Turn 的 Codex 原生补丁', async (t) => {
+  const f = await fixture(t)
+  const taskId = f.local.task.id
+  const repository = f.app.sqliteRepository
+  const firstTurn = repository.getTurn(repository.createTurn(taskId, 'file-diff-first').id)
+  repository.appendTimeline(taskId, firstTurn.id, {
+    type: 'tool_call',
+    callId: 'first-change',
+    name: '文件修改',
+    status: 'completed',
+    detail: { type: 'fileChange', changes: [{ path: 'note.txt', kind: { type: 'update' }, diff: '@@ -1 +1 @@\n-initial\n+first turn' }] },
+  })
+  fs.writeFileSync(path.join(f.workspace, 'note.txt'), 'local unsaved edit\n')
+  const localGitDiff = await f.app.inject({ url: `/api/v2/tasks/${taskId}/git/diff?path=note.txt` })
+  assert.match(localGitDiff.json().diff.unstaged, /local unsaved edit/)
+  repository.appendTimeline(taskId, firstTurn.id, {
+    type: 'tool_call',
+    callId: 'second-change',
+    name: '文件修改',
+    status: 'completed',
+    detail: { type: 'fileChange', changes: [{ path: 'note.txt', kind: { type: 'update' }, diff: '@@ -1 +1 @@\n-first turn\n+second change same Turn' }] },
+  })
+
+  const response = await f.app.inject({
+    url: `/api/v2/tasks/${taskId}/turns/${firstTurn.id}/file-diff?path=note.txt`,
+  })
+  assert.equal(response.statusCode, 200, response.body)
+  assert.deepEqual(response.json().diff, {
+    path: 'note.txt',
+    additions: 2,
+    deletions: 2,
+    diff: '@@ -1 +1 @@\n-initial\n+first turn\n@@ -1 +1 @@\n-first turn\n+second change same Turn',
+  })
+
+  const fileList = await f.app.inject({
+    url: `/api/v2/tasks/${taskId}/turns/${firstTurn.id}/file-diffs`,
+  })
+  assert.equal(fileList.statusCode, 200, fileList.body)
+  assert.deepEqual(fileList.json().files, [{
+    path: 'note.txt',
+    additions: 2,
+    deletions: 2,
+    diff: '@@ -1 +1 @@\n-initial\n+first turn\n@@ -1 +1 @@\n-first turn\n+second change same Turn',
+  }])
+
+  const outside = await f.app.inject({
+    url: `/api/v2/tasks/${taskId}/turns/${firstTurn.id}/file-diff?path=../outside.txt`,
+  })
+  assert.equal(outside.statusCode, 404)
+})
+
 test('QA-FILE-02 Windows junction 不允许逃出执行目录', async (t) => {
   const f = await fixture(t)
   const outside = path.join(f.root, 'outside')
@@ -454,4 +505,38 @@ test('视频内容支持 HEAD、首段、尾段及越界 Range，大于 100 MiB 
     assert.equal(result.headers['content-range'], `bytes */${size}`)
     assert.equal(result.rawPayload.length, 0)
   }
+})
+
+test('工作区 PDF 和 SVG 可预览，工作区外 SVG 仍被拒绝', async t => {
+  const f = await fixture(t)
+  const pdfBytes = Buffer.from('%PDF-1.4\nfixture\n%%EOF')
+  fs.writeFileSync(path.join(f.workspace, 'preview.pdf'), pdfBytes)
+
+  const metadata = await f.app.inject({
+    url: `/api/v2/tasks/${f.local.task.id}/file?path=preview.pdf`,
+  })
+  assert.equal(metadata.statusCode, 200)
+  assert.equal(metadata.json().file.kind, 'pdf')
+  assert.equal(metadata.json().file.mimeType, 'application/pdf')
+
+  const response = await f.app.inject({
+    url: `/api/v2/tasks/${f.local.task.id}/file/content?path=preview.pdf`,
+  })
+  assert.equal(response.statusCode, 200)
+  assert.equal(response.headers['content-type'], 'application/pdf')
+  assert.equal(response.headers['content-disposition'], 'inline')
+  assert.deepEqual(response.rawPayload, pdfBytes)
+
+  const svgPath = path.join(f.workspace, 'preview.svg')
+  const svgBytes = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>')
+  fs.writeFileSync(svgPath, svgBytes)
+  const workspaceSvg = await f.app.inject({ url: `/api/v2/tasks/${f.local.task.id}/file/content?path=preview.svg` })
+  assert.equal(workspaceSvg.statusCode, 200)
+  assert.equal(workspaceSvg.headers['content-type'], 'image/svg+xml')
+  assert.deepEqual(workspaceSvg.rawPayload, svgBytes)
+
+  const localSvg = await f.app.inject({
+    url: `/api/v2/tasks/${f.local.task.id}/local-image/content?path=${encodeURIComponent(svgPath)}`,
+  })
+  assert.equal(localSvg.statusCode, 415)
 })

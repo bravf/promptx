@@ -57,6 +57,8 @@ export const v2Api = {
   taskLocalImageObjectUrl: (taskId, filePath, options = {}) => transportObjectUrl(`${getApiBase()}/api/v2/tasks/${encodeURIComponent(taskId)}/local-image/content?${new URLSearchParams({ path: filePath })}`, options),
   getTaskGitStatus: (taskId) => request(`/api/v2/tasks/${encodeURIComponent(taskId)}/git/status`, { cache: 'no-store' }),
   getTaskGitDiff: (taskId, filePath = '') => request(`/api/v2/tasks/${encodeURIComponent(taskId)}/git/diff?${new URLSearchParams({ path: filePath })}`, { cache: 'no-store' }),
+  getTaskTurnFileDiff: (taskId, turnId, filePath = '') => request(`/api/v2/tasks/${encodeURIComponent(taskId)}/turns/${encodeURIComponent(turnId)}/file-diff?${new URLSearchParams({ path: filePath })}`, { cache: 'no-store' }),
+  getTaskTurnFileChanges: (taskId, turnId) => request(`/api/v2/tasks/${encodeURIComponent(taskId)}/turns/${encodeURIComponent(turnId)}/file-diffs`, { cache: 'no-store' }),
   getTaskCommits: (taskId, limit = 50) => request(`/api/v2/tasks/${encodeURIComponent(taskId)}/git/commits?limit=${encodeURIComponent(limit)}`, { cache: 'no-store' }),
   commitTask: (taskId, message) => request(`/api/v2/tasks/${encodeURIComponent(taskId)}/git/commit`, { method: 'POST', body: JSON.stringify({ message }) }),
   pushTask: (taskId) => request(`/api/v2/tasks/${encodeURIComponent(taskId)}/git/push`, { method: 'POST' }),

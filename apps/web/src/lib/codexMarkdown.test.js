@@ -162,6 +162,22 @@ test('工作区内的 Markdown 图片首次渲染为加载占位', async () => {
   }
 })
 
+test('Markdown 文件预览按当前文件目录解析相对图片和链接', async () => {
+  const markdown = '![图](../images/diagram.png)\n\n[说明](../README.md)'
+  const options = { workspaceCwd: '/repo', workspaceRelativeBase: 'docs/guide' }
+  const html = renderPlainCodexMarkdown(markdown, options)
+
+  assert.match(html, /data-workspace-image-path="docs\/images\/diagram\.png"/)
+  assert.match(html, /href="docs\/README\.md"/)
+})
+
+test('Markdown 标题生成片段链接可用的锚点，片段链接留在当前文档', () => {
+  const html = renderPlainCodexMarkdown('[目录](#usage)\n\n## Usage\n\n## Usage')
+  assert.match(html, /<a href="#usage" data-markdown-anchor="1">目录<\/a>/)
+  assert.match(html, /<h2 id="usage">Usage<\/h2>/)
+  assert.match(html, /<h2 id="usage-1">Usage<\/h2>/)
+})
+
 test('文件名不自动变成网址，显式网址和文件链接保持可点击', async () => {
   const input = 'AGENTS.md README.md index.html package.json src/main.js\n\nhttps://example.com/docs http://example.com\n\n[项目说明](AGENTS.md) [网站](https://example.com)'
   for (const render of [renderCodexMarkdown, renderPlainCodexMarkdown]) {

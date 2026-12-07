@@ -83,6 +83,7 @@ const timelineContent = ref(null)
 provide('pauseTimelineFollow', pauseTimelineFollow)
 const inspectorDrawer = ref(null)
 const drawerMode = ref(null)
+const drawerTarget = ref(null)
 const terminalOpen = ref(false)
 const serviceTerminals = ref([])
 const timelineAreaElement = ref(null)
@@ -649,7 +650,7 @@ async function refreshInteractions() {
 }
 
 function scheduleInspectorRefresh() {
-  if (!drawerMode.value) return
+  if (drawerMode.value !== 'diff') return
   if (inspectorRefreshTimer) clearTimeout(inspectorRefreshTimer)
   inspectorRefreshTimer = setTimeout(() => {
     inspectorRefreshTimer = null
@@ -659,13 +660,15 @@ function scheduleInspectorRefresh() {
 
 async function openProjectPath(target) {
   if (props.tabbed) { emit('open-tab', target); return }
-  drawerMode.value = target.intent === 'diff' ? 'diff' : 'files'
+  drawerTarget.value = target
+  drawerMode.value = target.turnId ? 'turn-diff' : target.intent === 'diff' ? 'diff' : 'files'
   await nextTick()
   inspectorDrawer.value?.openPath(target)
 }
 
 function toggleDrawer(mode) {
   if (props.tabbed) { emit('open-tab', { type: mode }); return }
+  drawerTarget.value = null
   drawerMode.value = drawerMode.value === mode ? null : mode
 }
 
@@ -927,7 +930,7 @@ onBeforeUnmount(() => {
     </div>
 
     <Transition name="workspace-drawer">
-      <WorkspaceInspector v-if="task && ['files', 'diff'].includes(drawerMode)" ref="inspectorDrawer" :task-id="task.id" :workspace-cwd="task.environment?.cwd || project?.repositoryRoot" :is-dark="isDark" :mode="drawerMode" @close="drawerMode = null" />
+      <WorkspaceInspector v-if="task && ['files', 'diff', 'turn-diff'].includes(drawerMode)" ref="inspectorDrawer" :task-id="task.id" :workspace-cwd="task.environment?.cwd || project?.repositoryRoot" :is-dark="isDark" :mode="drawerMode" :target-path="drawerTarget?.path || ''" :target-turn-id="drawerTarget?.turnId || ''" @close="drawerMode = null" />
     </Transition>
     <Transition name="workspace-drawer">
       <TaskDetailsDrawer v-if="task && drawerMode === 'task-details'" :task-id="task.id" @close="drawerMode = null" @changed="emit('changed')" />

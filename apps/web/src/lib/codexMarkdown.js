@@ -14,6 +14,23 @@ function escapeHtml(value = '') {
   return markdownUtils.utils.escapeHtml(String(value || ''))
 }
 
+function resolveMarkdownHref(value = '', relativeBase = '') {
+  const href = String(value || '')
+  if (!relativeBase || !href || href.startsWith('#') || href.startsWith('/') || /^[a-z][a-z\d+.-]*:/i.test(href) || /^[a-z]:[\\/]/i.test(href)) return href
+  const suffixIndex = href.search(/[?#]/)
+  const path = suffixIndex < 0 ? href : href.slice(0, suffixIndex)
+  const suffix = suffixIndex < 0 ? '' : href.slice(suffixIndex)
+  const parts = relativeBase.split('/').filter(Boolean)
+  for (const part of path.split('/')) {
+    if (!part || part === '.') continue
+    if (part === '..') {
+      if (!parts.length) return href
+      parts.pop()
+    } else parts.push(part)
+  }
+  return `${parts.join('/')}${suffix}`
+}
+
 function getDisplayLanguage(value = '') {
   const normalized = normalizeLanguage(value)
 
@@ -120,18 +137,37 @@ function createMarkdownRenderer(options = {}) {
   const defaultTableCloseRule = instance.renderer.rules.table_close
   const defaultFenceRule = instance.renderer.rules.fence
   const defaultImageRule = instance.renderer.rules.image
+  const defaultHeadingOpenRule = instance.renderer.rules.heading_open
+
+  instance.renderer.rules.heading_open = (tokens, idx, renderOptions, env = {}, self) => {
+    const inline = tokens[idx + 1]
+    const label = (inline?.children || []).map(token => token.content || '').join('').trim().toLowerCase()
+    const slug = label.normalize('NFKD').replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '') || 'section'
+    env.__promptxHeadingCounts ||= {}
+    const count = env.__promptxHeadingCounts[slug] || 0
+    env.__promptxHeadingCounts[slug] = count + 1
+    tokens[idx].attrSet('id', count ? `${slug}-${count}` : slug)
+    return typeof defaultHeadingOpenRule === 'function'
+      ? defaultHeadingOpenRule(tokens, idx, renderOptions, env, self)
+      : self.renderToken(tokens, idx, renderOptions)
+  }
 
   instance.renderer.rules.link_open = (tokens, idx, renderOptions, env, self) => {
     const token = tokens[idx]
-    const href = token.attrGet('href') || ''
+    const href = resolveMarkdownHref(token.attrGet('href') || '', env?.workspaceRelativeBase)
+    if (href) token.attrSet('href', href)
     const mediaTarget = workspaceLinkForHref(href, env?.workspaceCwd)
     const mediaKind = mediaTarget && workspaceMediaKind(mediaTarget.path)
     if (mediaKind) {
       token.attrSet(`data-workspace-${mediaKind}-path`, mediaTarget.path)
       token.attrSet('title', mediaKind === 'audio' ? '点击播放音频' : '点击播放视频')
     }
-    token.attrSet('target', '_blank')
-    token.attrSet('rel', 'noreferrer noopener')
+    if (href.startsWith('#')) {
+      token.attrSet('data-markdown-anchor', '1')
+    } else {
+      token.attrSet('target', '_blank')
+      token.attrSet('rel', 'noreferrer noopener')
+    }
 
     if (typeof defaultLinkOpenRule === 'function') {
       return defaultLinkOpenRule(tokens, idx, renderOptions, env, self)
@@ -158,6 +194,8 @@ function createMarkdownRenderer(options = {}) {
 
   instance.renderer.rules.image = (tokens, idx, renderOptions, env = {}, self) => {
     const token = tokens[idx]
+    const src = resolveMarkdownHref(token.attrGet('src') || '', env.workspaceRelativeBase)
+    if (src) token.attrSet('src', src)
     token.attrSet('tabindex', '0')
     token.attrSet('role', 'button')
     token.attrSet('title', '点击查看大图')
@@ -243,7 +281,7 @@ export async function renderCodexMarkdown(value = '', options = {}) {
     return ''
   }
 
-  const env = { workspaceCwd: String(options.workspaceCwd || '') }
+  const env = { workspaceCwd: String(options.workspaceCwd || ''), workspaceRelativeBase: String(options.workspaceRelativeBase || '') }
   const html = markdown.render(text, env)
   return resolveFencePlaceholders(html, env.__promptxFences || [], options)
 }
@@ -254,7 +292,7 @@ export function renderPlainCodexMarkdown(value = '', options = {}) {
     return ''
   }
 
-  return plainMarkdown.render(text, { workspaceCwd: String(options.workspaceCwd || '') })
+  return plainMarkdown.render(text, { workspaceCwd: String(options.workspaceCwd || ''), workspaceRelativeBase: String(options.workspaceRelativeBase || '') })
 }
 
 export async function renderHighlightedCodeBlock(value = '', language = '', options = {}) {

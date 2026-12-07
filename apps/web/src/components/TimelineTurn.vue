@@ -1,4 +1,5 @@
 <script setup>
+import { codexChangeLineCounts, textReplacementLineCounts } from '@promptx/protocol'
 import { computed, inject, onBeforeUnmount, ref, watch } from 'vue'
 import { PhRobot, PhSmiley, PhCheck, PhCaretRight, PhCircle, PhRecord, PhCircleNotch } from '@phosphor-icons/vue'
 import { formatElapsedTime, getTurnActivityState, userMessageCopyText } from '../lib/timelinePresentation.js'
@@ -11,6 +12,7 @@ import TimelineMarkdown from './TimelineMarkdown.vue'
 import TimelineMessageMeta from './TimelineMessageMeta.vue'
 import TimelineUserMessage from './TimelineUserMessage.vue'
 import TimelineInteraction from './TimelineInteraction.vue'
+import { workspaceLinkForHref } from '../lib/timelineWorkspaceLinks.js'
 
 const props = defineProps({
   turn: { type: Object, required: true },
@@ -28,6 +30,7 @@ const { userMessagePosition } = useLayoutPreferences()
 
 const expanded = ref(props.running)
 const manualProcess = ref(false)
+const showAllChangedFiles = ref(false)
 const pauseTimelineFollow = inject('pauseTimelineFollow', () => {})
 const expansionState = inject('toolExpansion', new Map())
 const epoch = inject('timelineEpoch', ref(''))
@@ -40,9 +43,82 @@ const clock = ref(Date.now())
 let clockTimer = null
 
 const visibleProcessEntries = computed(() => props.turn.processEntries.filter((entry) => (
-  props.running || entry.item?.type !== 'system_notice' || entry.item.code !== 'provider_retrying'
+  props.running || entry.item?.type !== 'system_notice' || !['provider_retrying', 'file_change_summary'].includes(entry.item.code)
 )))
 const hasProcessEntries = computed(() => visibleProcessEntries.value.length > 0)
+const changedFiles = computed(() => {
+  const summary = props.turn.processEntries.find(entry => (
+    entry.item?.type === 'system_notice' && entry.item.code === 'file_change_summary'
+  ))?.item.fileChanges
+  if (Array.isArray(summary) && summary.length) {
+    return summary.flatMap(({ path: filePath, additions, deletions }) => {
+      const counts = { additions, deletions }
+      if (!counts.additions && !counts.deletions) return []
+      const target = workspaceLinkForHref(filePath, props.workspaceCwd)
+      return target ? [{ ...target, intent: 'diff', turnId: props.turn.turnId, ...counts, hasCounts: true }] : []
+    })
+  }
+  const files = new Map()
+  const collectPaths = (value, result) => {
+    if (Array.isArray(value)) {
+      value.forEach(entry => collectPaths(entry, result))
+      return
+    }
+    if (!value || typeof value !== 'object') return
+    for (const key of ['path', 'filePath', 'file_path', 'target', 'target_file']) {
+      if (typeof value[key] === 'string' && value[key].trim()) {
+        const oldText = value.old_string ?? value.oldText ?? value.old_str
+        const newText = value.new_string ?? value.newText ?? value.new_str
+        result.push({
+          path: value[key].trim(),
+          counts: Number.isInteger(value.additions) && Number.isInteger(value.deletions)
+            ? value
+            : codexChangeLineCounts(value) || textReplacementLineCounts(oldText, newText),
+        })
+      }
+    }
+    for (const key of ['paths', 'changes', 'files', 'content']) collectPaths(value[key], result)
+  }
+  for (const entry of props.turn.processEntries) {
+    const item = entry.item
+    if (item?.type !== 'tool_call' || item.status !== 'completed') continue
+    const detail = item.detail || {}
+    const input = detail.input || detail.rawInput || detail.arguments || {}
+    const type = `${item.name || ''} ${detail.type || ''} ${detail.kind || ''}`.toLowerCase()
+    const isFileChange = /filechange|file_change/.test(type)
+    const isWriteTool = /write|edit|patch|create|rename|move/.test(type)
+    if (!isFileChange && !isWriteTool) continue
+    const paths = []
+    // Codex 的原生 fileChange.diff 是逐文件补丁，直接从补丁统计增删行。
+    collectPaths(detail, paths)
+    collectPaths(input, paths)
+    const callFiles = new Map()
+    for (const { path: filePath, counts } of paths) {
+      const target = workspaceLinkForHref(filePath, props.workspaceCwd)
+      if (!target) continue
+      if (!callFiles.has(target.path) || counts) callFiles.set(target.path, { target, counts })
+    }
+    for (const { target, counts } of callFiles.values()) {
+      const file = files.get(target.path) || {
+        ...target,
+        intent: 'diff',
+        turnId: props.turn.turnId,
+        additions: 0,
+        deletions: 0,
+        hasCounts: true,
+      }
+      if (counts) {
+        file.additions += counts.additions
+        file.deletions += counts.deletions
+      } else file.hasCounts = false
+      files.set(target.path, file)
+    }
+  }
+  return [...files.values()]
+})
+const visibleChangedFiles = computed(() => showAllChangedFiles.value ? changedFiles.value : changedFiles.value.slice(0, 3))
+const remainingChangedFileCount = computed(() => Math.max(0, changedFiles.value.length - 3))
+const lastAssistantOutputEntry = computed(() => props.turn.outputEntries.filter(entry => entry.item?.type === 'assistant_message').at(-1))
 const showProcess = computed(() => props.running || hasProcessEntries.value)
 const duration = computed(() => {
   const start = props.timing?.startedAt
@@ -66,6 +142,10 @@ function toggleProcess() {
   if (!expanded.value) pauseTimelineFollow()
   manualProcess.value = true
   expanded.value = !expanded.value
+}
+
+function toggleChangedFiles() {
+  showAllChangedFiles.value = !showAllChangedFiles.value
 }
 
 function syncClock() {
@@ -132,6 +212,20 @@ onBeforeUnmount(() => clearInterval(clockTimer))
         <PhRobot class="mt-1 h-4 w-4 shrink-0" />
         <div class="min-w-0 flex-1">
           <TimelineMarkdown review-comments :text="entry.item.text" :is-dark="isDark" :streaming="running" :workspace-cwd="workspaceCwd" :task-id="taskId" @rendered="emit('rendered')" @open-workspace-path="emit('open-workspace-path', $event)" />
+          <section v-if="!running && entry === lastAssistantOutputEntry && changedFiles.length" class="turn-file-changes mt-3 overflow-hidden rounded-sm border">
+            <div class="theme-muted-text border-b px-3 py-2 text-xs">已编辑 {{ changedFiles.length }} 个文件</div>
+            <button v-for="file in visibleChangedFiles" :key="file.path" type="button" class="theme-secondary-text flex w-full items-center gap-2 border-0 bg-transparent px-3 py-2 text-left font-mono text-[11px] hover:bg-[var(--theme-appPanelHover)]" :title="file.path" @click="emit('open-workspace-path', file)">
+              <span class="min-w-0 flex-1 truncate">{{ file.path }}</span>
+              <template v-if="file.hasCounts">
+                <span class="text-[var(--theme-successText)]">+{{ file.additions }}</span>
+                <span class="theme-danger-text">-{{ file.deletions }}</span>
+              </template>
+            </button>
+            <button v-if="remainingChangedFileCount" type="button" class="theme-secondary-text flex w-full items-center gap-2 border-0 border-t border-[var(--theme-borderDefault)] bg-transparent px-3 py-2 text-left text-xs hover:bg-[var(--theme-appPanelHover)]" :aria-expanded="showAllChangedFiles" @click="toggleChangedFiles">
+              <span>{{ showAllChangedFiles ? '收起' : `再显示 ${remainingChangedFileCount} 个文件` }}</span>
+              <PhCaretRight class="h-3.5 w-3.5 transition-transform" :class="showAllChangedFiles ? '-rotate-90' : 'rotate-90'" />
+            </button>
+          </section>
           <TimelineMessageMeta :text="entry.item.text" :timestamp="entry.timestamp" :forkable="!running" :forking="forkingSeq === entry.seqEnd" :fork-disabled="forkingSeq !== 0" @fork="emit('fork', entry.seqEnd)" />
         </div>
       </div>
@@ -145,6 +239,7 @@ onBeforeUnmount(() => clearInterval(clockTimer))
 
 <style scoped>
 .process-reasoning { min-width: 0; overflow-wrap: anywhere; }
+.turn-file-changes { border-color: var(--theme-borderDefault); }
 .process-toggle { border: 0; background: transparent; }
 .process-toggle:hover { color: var(--theme-textPrimary); }
 .error-row { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; border-color: var(--theme-danger); background: var(--theme-dangerSoft); color: var(--theme-dangerText); }

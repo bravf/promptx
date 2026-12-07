@@ -33,8 +33,8 @@ watch(panels, entries => {
   const existing = new Set(entries.map(panel => panel.key))
   mountedPanels.value = new Set([...mountedPanels.value].filter(key => existing.has(key)).concat(entries.filter(panel => panel.active).map(panel => panel.key)))
 }, { immediate: true })
-const icons = { files: PhFiles, diff: PhGitDiff, visualization: PhChartLine, 'task-details': PhInfo, settings: PhGear, terminal: PhTerminalWindow }
-const names = { files: '文件', diff: 'Diff', 'task-details': '会话详情', terminal: '终端', settings: '设置' }
+const icons = { files: PhFiles, diff: PhGitDiff, 'turn-diff': PhGitDiff, visualization: PhChartLine, 'task-details': PhInfo, settings: PhGear, terminal: PhTerminalWindow }
+const names = { files: '文件', diff: 'Diff', 'turn-diff': '本次 Diff', 'task-details': '会话详情', terminal: '终端', settings: '设置' }
 const splitItems = [
   { id: 'left', label: '向左拆分', icon: PhArrowLeft }, { id: 'right', label: '向右拆分', icon: PhArrowRight },
   { id: 'top', label: '向上拆分', icon: PhArrowUp }, { id: 'bottom', label: '向下拆分', icon: PhArrowDown },
@@ -95,7 +95,12 @@ function openResource(taskId, request, sourceGroupId) {
   const state = layout.value
   if (!state || !taskFor(taskId)) return
   const source = sourceGroupId || state.focusedId
-  const id = openTab(state, { type: request.type || (request.intent === 'diff' ? 'diff' : 'files'), taskId, ...(request.path ? { path: request.path, line: request.line || null } : {}) }, source)
+  const id = openTab(state, {
+    type: request.type || (request.turnId ? 'turn-diff' : request.intent === 'diff' ? 'diff' : 'files'),
+    taskId,
+    ...(request.path ? { path: request.path, line: request.line || null } : {}),
+    ...(request.turnId ? { turnId: request.turnId } : {}),
+  }, source)
   if (request.terminalId) {
     const tab = groups(state.root).flatMap(group => group.tabs).find(tab => tab.id === id)
     updateSelection(id, { terminalId: request.terminalId, terminalSelection: (tab?.terminalSelection || 0) + 1 })
@@ -246,7 +251,7 @@ defineExpose({ openSession, openSettings })
     <!-- 内容保持平铺和稳定 key；移动标签、改变树结构时不会重建会话和输入框。 -->
     <section v-for="panel in renderedPanels" v-show="panel.active" :key="panel.key" class="workbench-content absolute flex min-h-0 min-w-0 flex-col overflow-hidden" :style="panelStyle(panel)" role="tabpanel" :aria-label="title(panel)" :inert="!panel.active" @pointerdown.capture="focusGroup(panel.groupId)" @focusin.capture="focusGroup(panel.groupId)">
       <TaskTimelinePane v-if="panel.type === 'session'" class="h-full" :task="taskFor(panel.taskId)" :project="projectFor(panel.taskId)" :focused="panel.active && layout?.focusedId === panel.groupId" :visible="panel.active" tabbed :split-enabled="geometry.leaves.length > 1" @open-tab="openResource(panel.taskId, $event, panel.groupId)" @agent-event="emit('agent-event', $event)" @changed="emit('changed')" />
-      <WorkspaceInspector v-else-if="['files', 'diff'].includes(panel.type)" class="h-full" :task-id="panel.taskId" :workspace-cwd="taskFor(panel.taskId)?.environment?.cwd || projectFor(panel.taskId)?.repositoryRoot" :is-dark="isDark" :mode="panel.type" :target-path="panel.path || ''" :target-line="panel.line" :visible="panel.active" tabbed @selection-change="updateSelection(panel.id, $event)" @close="close(panel.id)" />
+      <WorkspaceInspector v-else-if="['files', 'diff', 'turn-diff'].includes(panel.type)" class="h-full" :task-id="panel.taskId" :workspace-cwd="taskFor(panel.taskId)?.environment?.cwd || projectFor(panel.taskId)?.repositoryRoot" :is-dark="isDark" :mode="panel.type" :target-path="panel.path || ''" :target-line="panel.line" :target-turn-id="panel.turnId || ''" :visible="panel.active" tabbed @selection-change="updateSelection(panel.id, $event)" @close="close(panel.id)" />
       <TimelineVisualizationContent v-else-if="panel.type === 'visualization'" :task-id="panel.taskId" :path="panel.path" :title="panel.title" :mode="panel.mode" :visible="panel.active" @update:mode="updateSelection(panel.id, { mode: $event })" />
       <TaskDetailsDrawer tabbed v-else-if="panel.type === 'task-details'" class="h-full" :task-id="panel.taskId" @close="close(panel.id)" @changed="emit('changed')" />
       <TaskTerminal v-else-if="panel.type === 'terminal'" class="workbench-terminal" :task-id="panel.taskId" :terminal-id="panel.terminalId || ''" :selection-key="panel.terminalSelection || 0" :visible="panel.active" embedded @close="close(panel.id)" />

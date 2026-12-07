@@ -73,6 +73,7 @@ test('文件预览区分文本、图片、二进制和超大文件', (t) => {
   fs.writeFileSync(path.join(root, 'hello.js'), 'const answer = 42\n')
   fs.writeFileSync(path.join(root, 'utf8-boundary.md'), `${'a'.repeat(8191)}中文`)
   fs.writeFileSync(path.join(root, 'image.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+  fs.writeFileSync(path.join(root, 'vector.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>')
   fs.writeFileSync(path.join(root, 'binary.bin'), Buffer.from([0x00, 0x01, 0x02]))
   fs.writeFileSync(path.join(root, 'large.txt'), Buffer.alloc(2 * 1024 * 1024 + 1, 0x61))
 
@@ -80,6 +81,8 @@ test('文件预览区分文本、图片、二进制和超大文件', (t) => {
   assert.equal(readWorkspaceFile(root, 'hello.js').content, 'const answer = 42\n')
   assert.equal(readWorkspaceFile(root, 'utf8-boundary.md').kind, 'text')
   assert.equal(readWorkspaceFile(root, 'image.png').kind, 'image')
+  assert.equal(readWorkspaceFile(root, 'vector.svg').kind, 'image')
+  assert.equal(readWorkspaceFile(root, 'vector.svg').mimeType, 'image/svg+xml')
   assert.equal(readWorkspaceFile(root, 'binary.bin').kind, 'binary')
   assert.equal(readWorkspaceFile(root, 'large.txt').kind, 'too_large')
 })
@@ -175,6 +178,37 @@ test('工作区视频允许读取，图片专用入口仍拒绝视频及路径�
   for await (const chunk of file.stream) chunks.push(chunk)
   assert.deepEqual(Buffer.concat(chunks), bytes)
   assert.throws(() => openWorkspaceFileStream(root, '../outside.mp4', { allowVideo: true }), { code: 'path_outside_workspace' })
+})
+
+test('PDF 显示类型元数据并限制原始预览大小', async (t) => {
+  const root = fixture(t)
+  const pdfBytes = Buffer.from('%PDF-1.4\nfixture\n%%EOF')
+  fs.writeFileSync(path.join(root, 'preview.pdf'), pdfBytes)
+
+  const preview = readWorkspaceFile(root, 'preview.pdf')
+  assert.equal(preview.kind, 'pdf')
+  assert.equal(preview.mimeType, 'application/pdf')
+  assert.throws(() => openWorkspaceFileStream(root, 'preview.pdf'), { code: 'preview_unavailable' })
+
+  const file = openWorkspaceFileStream(root, 'preview.pdf', { allowPdf: true })
+  assert.equal(file.mimeType, 'application/pdf')
+  const chunks = []
+  for await (const chunk of file.stream) chunks.push(chunk)
+  assert.deepEqual(Buffer.concat(chunks), pdfBytes)
+
+  fs.writeFileSync(path.join(root, 'preview.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>')
+  assert.throws(() => openWorkspaceFileStream(root, 'preview.svg'), { code: 'preview_unavailable' })
+  const svgPreview = openWorkspaceFileStream(root, 'preview.svg', { allowSvg: true })
+  assert.equal(svgPreview.mimeType, 'image/svg+xml')
+  for await (const _chunk of svgPreview.stream) {}
+
+  const largePath = path.join(root, 'large.pdf')
+  fs.writeFileSync(largePath, '')
+  fs.truncateSync(largePath, 25 * 1024 * 1024 + 1)
+  assert.equal(readWorkspaceFile(root, 'large.pdf').kind, 'too_large')
+  assert.throws(() => openWorkspaceFileStream(root, 'large.pdf', { allowPdf: true }), {
+    code: 'preview_too_large', statusCode: 413, message: 'PDF超过 25 MiB 预览上限。',
+  })
 })
 
 test('大视频支持按范围读取，图片仍保持大小限制', async (t) => {

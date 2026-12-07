@@ -36,6 +36,7 @@ import { publicAsset, storeAsset } from '../assets/assetStorage.js'
 import { DEFAULT_AGENT_TITLE } from '../agent/sessionTitle.js'
 import { repositoryRoot, defaultBranch, addWorktree, removeWorktree, listCommits } from '../environments/worktreeService.js'
 import { resolveExistingDirectory } from '../paths/canonicalPath.js'
+import { codexTurnFileChanges, codexTurnFileDiff } from '../timeline/fileChangeStats.js'
 
 function parseCursor(value) {
   if (!value) return null
@@ -492,13 +493,14 @@ export function registerRoutes(app, context) {
   app.get('/api/v2/tasks/:taskId/file/content', async (request, reply) => {
     const current = taskContext(repository, request.params.taskId)
     if (!current) return reply.code(404).send({ error: 'task_not_found' })
-    const file = openWorkspaceFileStream(current.environment.cwd, request.query.path || '', { allowVideo: true, allowAudio: true, range: request.headers.range })
+    const file = openWorkspaceFileStream(current.environment.cwd, request.query.path || '', { allowVideo: true, allowAudio: true, allowPdf: true, allowSvg: true, range: request.headers.range })
     reply.code(file.statusCode)
     reply.header('Accept-Ranges', 'bytes')
     reply.header('Cache-Control', 'no-store')
     if (file.contentRange) reply.header('Content-Range', file.contentRange)
     reply.header('Content-Type', file.mimeType)
     reply.header('Content-Length', String(file.size))
+    reply.header('Content-Disposition', 'inline')
     reply.header('X-Content-Type-Options', 'nosniff')
     reply.header('Content-Security-Policy', "default-src 'none'; sandbox")
     return reply.send(file.stream || '')
@@ -512,6 +514,26 @@ export function registerRoutes(app, context) {
     const current = taskContext(repository, request.params.taskId)
     return current ? { diff: await getWorkspaceGitDiff(current.environment.cwd, request.query.path || '') }
       : reply.code(404).send({ error: 'task_not_found' })
+  })
+  app.get('/api/v2/tasks/:taskId/turns/:turnId/file-diff', async (request, reply) => {
+    const current = taskContext(repository, request.params.taskId)
+    if (!current) return reply.code(404).send({ error: 'task_not_found' })
+    const turn = repository.getTurn(request.params.turnId)
+    if (!turn || turn.taskId !== request.params.taskId) return reply.code(404).send({ error: 'turn_not_found' })
+    const diff = codexTurnFileDiff(
+      repository.listTimelineRows(request.params.taskId),
+      current.environment.cwd,
+      turn.id,
+      request.query.path || '',
+    )
+    return diff ? { diff } : reply.code(404).send({ error: 'turn_file_diff_not_found' })
+  })
+  app.get('/api/v2/tasks/:taskId/turns/:turnId/file-diffs', async (request, reply) => {
+    const current = taskContext(repository, request.params.taskId)
+    if (!current) return reply.code(404).send({ error: 'task_not_found' })
+    const turn = repository.getTurn(request.params.turnId)
+    if (!turn || turn.taskId !== request.params.taskId) return reply.code(404).send({ error: 'turn_not_found' })
+    return { files: codexTurnFileChanges(repository.listTimelineRows(request.params.taskId), current.environment.cwd, turn.id) }
   })
   app.get('/api/v2/tasks/:taskId/git/commits', async (request, reply) => {
     const current = taskContext(repository, request.params.taskId)

@@ -15,6 +15,7 @@ function isProcessEntry(entry) {
   return PROCESS_ITEM_TYPES.has(entry.item?.type)
     || (entry.item?.type === 'assistant_message' && entry.item.phase === 'commentary')
     || isProviderRetryEntry(entry)
+    || (entry.item?.type === 'system_notice' && entry.item.code === 'file_change_summary')
     || isAutonomousEntry(entry)
 }
 

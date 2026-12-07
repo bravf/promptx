@@ -14,6 +14,22 @@ test('同一会话的文件共用浏览标签，并保留最新路径和行号',
   assert.equal(layout.root.tabs[0].path, 'src/b.js')
 })
 
+test('本次 Diff 使用独立标签，按 Turn 隔离并在刷新布局后保留标识', () => {
+  const layout = createLayout()
+  const workspaceDiff = openTab(layout, { type: 'diff', taskId: 'a' })
+  const first = openTab(layout, { type: 'turn-diff', taskId: 'a', turnId: 'turn-1', path: 'src/a.js' })
+  openTab(layout, { type: 'turn-diff', taskId: 'a', turnId: 'turn-1', path: 'src/b.js' })
+  assert.equal(layout.root.tabs.find(tab => tab.id === first).path, 'src/b.js')
+  const second = openTab(layout, { type: 'turn-diff', taskId: 'a', turnId: 'turn-2', path: 'src/a.js' })
+  assert.notEqual(first, second)
+  assert.notEqual(first, workspaceDiff)
+  assert.equal(layout.root.tabs.length, 3)
+
+  const restored = restoreWorkbenchLayout({ version: 2, layout }, [{ id: 'a' }])
+  assert.equal(restored.root.tabs.find(tab => tab.id === first).turnId, 'turn-1')
+  assert.equal(restored.root.tabs.find(tab => tab.id === second).turnId, 'turn-2')
+})
+
 test('图表按会话和路径去重，切源码及跨区移动保留同一标签', () => {
   const layout = createLayout()
   openTab(layout, { type: 'session', taskId: 'a' })

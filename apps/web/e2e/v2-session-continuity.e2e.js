@@ -10,6 +10,28 @@ import { chromium } from 'playwright'
 import { createApp } from '../../daemon/src/app.js'
 import { ProviderRegistry } from '../../daemon/src/agent/providerRegistry.js'
 
+function createPdfFixture() {
+  const pageContent = 'BT /F1 18 Tf 72 720 Td (PDF preview works) Tj ET'
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${Buffer.byteLength(pageContent)} >>\nstream\n${pageContent}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ]
+  let document = '%PDF-1.4\n'
+  const offsets = [0]
+  for (const [index, object] of objects.entries()) {
+    offsets.push(Buffer.byteLength(document))
+    document += `${index + 1} 0 obj\n${object}\nendobj\n`
+  }
+  const xrefOffset = Buffer.byteLength(document)
+  document += `xref\n0 ${offsets.length}\n0000000000 65535 f \n`
+  document += offsets.slice(1).map(offset => `${String(offset).padStart(10, '0')} 00000 n \n`).join('')
+  document += `trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`
+  return Buffer.from(document)
+}
+
 test('待发消息跨刷新和设备恢复、用量面板与跨 Provider 交接', async t => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'promptx-session-ui-')))
   const runtimes = []
@@ -34,12 +56,29 @@ test('待发消息跨刷新和设备恢复、用量面板与跨 Provider 交接'
   const url = `http://127.0.0.1:${app.server.address().port}`
   const repo = app.sqliteRepository
   const project = repo.createProject({ repositoryRoot: root, displayName: '连续会话验证' })
+  fs.writeFileSync(path.join(root, 'preview.pdf'), createPdfFixture())
+  fs.mkdirSync(path.join(root, 'docs', 'images'), { recursive: true })
+  fs.writeFileSync(path.join(root, 'README.md'), '# 根目录说明\n\n目标行')
+  fs.writeFileSync(path.join(root, 'docs', 'guide.md'), '# 预览标题\n\n[本节](#预览标题)\n\n**加粗内容**\n\n![示意图](images/diagram.svg)\n\n[根目录说明](../README.md)\n\n[跳到说明行](../README.md:3)')
+  fs.writeFileSync(path.join(root, 'docs', 'images', 'diagram.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60"><rect width="120" height="60" fill="#2875ad"/></svg>')
+  fs.writeFileSync(path.join(root, '插图.SVG'), '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="80"><rect width="160" height="80" fill="#2875ad"/></svg>')
   const environment = repo.createEnvironment({ kind: 'local', cwd: root, repositoryRoot: root })
   const task = repo.createTask({ projectId: project.id, environmentId: environment.id, title: '队列与交接' })
   repo.createAgent(task.id, { providerId: 'codex' })
   const welcome = repo.createTurn(task.id, 'welcome')
   repo.updateTurn(welcome.id, { status: 'completed', finishedAt: new Date().toISOString() })
   repo.appendTimeline(task.id, welcome.id, { type: 'assistant_message', messageId: 'welcome', phase: 'final_answer', text: '请继续开发' })
+  repo.appendTimeline(task.id, welcome.id, { type: 'tool_call', callId: 'welcome-edit', name: '文件修改', status: 'completed', detail: { type: 'fileChange', changes: [
+    { path: path.join(root, 'README.md'), kind: { type: 'add' }, diff: '# 根目录说明\n\n目标行' },
+    { path: path.join(root, 'docs/guide.md'), kind: { type: 'update' }, diff: '@@ -1 +1 @@\n-# 旧标题\n+# 临时标题' },
+  ] } })
+  repo.appendTimeline(task.id, welcome.id, { type: 'tool_call', callId: 'welcome-edit-again', name: '文件修改', status: 'completed', detail: { type: 'fileChange', changes: [
+    { path: path.join(root, 'docs/guide.md'), kind: { type: 'update' }, diff: '@@ -1 +1 @@\n-# 临时标题\n+# 预览标题' },
+  ] } })
+  repo.appendTimeline(task.id, welcome.id, { type: 'system_notice', code: 'file_change_summary', text: '', fileChanges: [
+    { path: 'README.md', additions: 3, deletions: 0 },
+    { path: 'docs/guide.md', additions: 1, deletions: 1 },
+  ] })
   for (let index = 0; index < 55; index++) { const turn = repo.createTurn(task.id, `history-${index}`); repo.updateTurn(turn.id, { status: 'completed', finishedAt: new Date().toISOString() }) }
   const browser = await chromium.launch({ headless: true })
   t.after(async () => { await browser.close(); await app.close(); fs.rmSync(root, { recursive: true, force: true }) })
@@ -48,6 +87,9 @@ test('待发消息跨刷新和设备恢复、用量面板与跨 Provider 交接'
   page.on('pageerror', error => errors.push(error.message))
   await page.goto(url)
   await page.getByText('请继续开发', { exact: true }).waitFor({ timeout: 10000 }).catch(async error => { console.log(await page.locator('body').innerText(), errors); await page.screenshot({ path: '/tmp/promptx-session-ui-failure.png' }); throw error })
+  await page.getByText('已编辑 2 个文件', { exact: true }).waitFor()
+  await page.getByRole('button', { name: 'README.md +3 -0', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'docs/guide.md +1 -1', exact: true }).waitFor()
   const composer = page.locator('.composer-input')
   let dropFirstAcknowledgment = true
   await page.route('**/api/v2/tasks/*/queue', async route => {
@@ -134,6 +176,44 @@ test('待发消息跨刷新和设备恢复、用量面板与跨 Provider 交接'
   await page.waitForTimeout(300)
   await page.screenshot({ path: '/tmp/promptx-session-usage-desktop.png' })
   await page.getByRole('button', { name: '关闭', exact: true }).last().click()
+
+  await page.getByRole('button', { name: '浏览文件', exact: true }).click()
+  await page.getByRole('button', { name: 'preview.pdf', exact: true }).click()
+  const pdfPage = page.locator('canvas[aria-label="第 1 页"]')
+  await pdfPage.waitFor()
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector('canvas[aria-label="第 1 页"]')
+    if (!canvas?.width || !canvas?.height) return false
+    const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data
+    for (let index = 0; index < pixels.length; index += 16) {
+      if (pixels[index] < 220 || pixels[index + 1] < 220 || pixels[index + 2] < 220) return true
+    }
+    return false
+  })
+  assert.equal(await page.getByText('二进制文件暂不支持预览', { exact: true }).count(), 0)
+  await page.getByRole('button', { name: '插图.SVG', exact: true }).click()
+  const image = page.getByRole('img', { name: '插图.SVG', exact: true })
+  await image.waitFor()
+  assert.deepEqual(await image.evaluate(async element => {
+    await element.decode()
+    return [element.naturalWidth, element.naturalHeight]
+  }), [160, 80])
+  await page.getByRole('button', { name: 'docs', exact: true }).click()
+  await page.getByRole('button', { name: 'guide.md', exact: true }).click()
+  await page.getByRole('heading', { name: '预览标题', exact: true }).waitFor()
+  await page.getByText('加粗内容', { exact: true }).waitFor()
+  const sectionLink = page.getByRole('link', { name: '本节', exact: true })
+  assert.equal(await sectionLink.getAttribute('target'), null)
+  await sectionLink.click()
+  const markdownImage = page.locator('.codex-markdown img[alt="示意图"]')
+  await markdownImage.waitFor()
+  assert.deepEqual(await markdownImage.evaluate(async element => {
+    await element.decode()
+    return [element.naturalWidth, element.naturalHeight]
+  }), [120, 60])
+  assert.equal(await page.getByRole('link', { name: '根目录说明', exact: true }).getAttribute('href'), 'README.md')
+  await page.getByRole('link', { name: '跳到说明行', exact: true }).click()
+  await page.locator('tr[data-preview-line="3"].is-target-line').waitFor()
 
   const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
   const relay = await startRelayServer({ logger: false, webDistDir: path.resolve('dist'), config: { host: '127.0.0.1', port: 0 } })

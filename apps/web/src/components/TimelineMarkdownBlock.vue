@@ -25,6 +25,10 @@ const props = defineProps({
     type: String,
     default: '',
   },
+  workspaceRelativeBase: {
+    type: String,
+    default: '',
+  },
   taskId: {
     type: String,
     default: '',
@@ -113,7 +117,7 @@ function applyHtml(nextHtml, version, { hydrateImages = true } = {}) {
 function scheduleRender() {
   const version = ++renderVersion
   if (renderTimer) clearTimeout(renderTimer)
-  applyHtml(renderPlainCodexMarkdown(props.text, { workspaceCwd: props.workspaceCwd }), version, { hydrateImages: false })
+  applyHtml(renderPlainCodexMarkdown(props.text, { workspaceCwd: props.workspaceCwd, workspaceRelativeBase: props.workspaceRelativeBase }), version, { hydrateImages: false })
   renderTimer = setTimeout(async () => {
     renderTimer = null
     try {
@@ -122,6 +126,7 @@ function scheduleRender() {
         copyLabel: '复制',
         copyAriaLabel: '复制代码',
         workspaceCwd: props.workspaceCwd,
+        workspaceRelativeBase: props.workspaceRelativeBase,
       })
       if (version === renderVersion) {
         applyHtml(rendered, version)
@@ -178,6 +183,16 @@ function handleContentClick(event) {
     return
   }
   const anchor = event.target?.closest?.('a[href]')
+  if (anchor?.dataset?.markdownAnchor === '1') {
+    event.preventDefault()
+    event.stopPropagation()
+    let targetId = anchor.getAttribute('href').slice(1)
+    try { targetId = decodeURIComponent(targetId) } catch {}
+    [...(contentElement.value?.querySelectorAll('[id]') || [])]
+      .find(element => element.id === targetId)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    return
+  }
   const audioPath = anchor?.dataset?.workspaceAudioPath
   const mediaPath = audioPath || anchor?.dataset?.workspaceVideoPath
   if (anchor && mediaPath) {
@@ -208,7 +223,7 @@ function handleContentKeydown(event) {
   void hydrateWorkspaceImages(renderVersion)
 }
 
-watch(() => [props.text, props.isDark, props.streaming, props.workspaceCwd, props.taskId], scheduleRender, { immediate: true })
+watch(() => [props.text, props.isDark, props.streaming, props.workspaceCwd, props.workspaceRelativeBase, props.taskId], scheduleRender, { immediate: true })
 
 onBeforeUnmount(() => {
   renderVersion += 1
@@ -221,3 +236,14 @@ onBeforeUnmount(() => {
   <div v-bind="$attrs" ref="contentElement" class="prose-like codex-markdown" @click="handleContentClick" @keydown="handleContentKeydown" v-html="html" />
   <TimelineImagePreview :src="preview?.src || ''" :alt="preview?.alt || ''" @close="preview = null" />
 </template>
+
+<style scoped>
+.codex-markdown :deep(h1),
+.codex-markdown :deep(h2),
+.codex-markdown :deep(h3),
+.codex-markdown :deep(h4),
+.codex-markdown :deep(h5),
+.codex-markdown :deep(h6) {
+  scroll-margin-top: 1rem;
+}
+</style>

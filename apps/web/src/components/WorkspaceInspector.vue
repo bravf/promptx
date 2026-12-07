@@ -7,6 +7,8 @@ import { request } from '../lib/request.js'
 import { isRemoteTransport } from '../lib/transport.js'
 import PxIconButton from './PxIconButton.vue'
 import InspectorSplitPane from './InspectorSplitPane.vue'
+import TimelineMarkdownBlock from './TimelineMarkdownBlock.vue'
+import PdfDocumentPreview from './PdfDocumentPreview.vue'
 import { workspaceMediaKind } from '../lib/timelineWorkspaceLinks.js'
 import { inferPreviewLanguageFromPath, renderSourceCodePreview } from '../lib/sourceCodePreview.js'
 
@@ -15,10 +17,11 @@ const props = defineProps({
   tabbed: { type: Boolean, default: false },
   targetPath: { type: String, default: '' },
   targetLine: { type: Number, default: null },
+  targetTurnId: { type: String, default: '' },
   visible: { type: Boolean, default: true },
   workspaceCwd: { type: String, default: '' },
   isDark: { type: Boolean, default: false },
-  mode: { type: String, default: 'files', validator: (value) => ['files', 'diff'].includes(value) },
+  mode: { type: String, default: 'files', validator: (value) => ['files', 'diff', 'turn-diff'].includes(value) },
 })
 const emit = defineEmits(['close', 'selection-change'])
 const openVideoPreview = inject('openVideoPreview', null)
@@ -47,6 +50,7 @@ const requestedLine = ref(null)
 const gitStatus = ref(null)
 const gitLoading = ref(false)
 const selectedDiffPath = ref('')
+const selectedTurnId = ref('')
 const displayedDiffPath = ref('')
 const diff = ref(null)
 const diffLoading = ref(false)
@@ -82,7 +86,9 @@ const diffSections = computed(() => [
   ...(diff.value?.staged ? [{ key: 'staged', title: '已暂存', content: diff.value.staged }] : []),
   ...(diff.value?.unstaged ? [{ key: 'unstaged', title: '未暂存', content: diff.value.unstaged }] : []),
 ])
-const drawerTitle = computed(() => props.workspaceCwd || (props.mode === 'files' ? '文件' : 'Diff'))
+const drawerTitle = computed(() => selectedTurnId.value || props.targetTurnId
+  ? '本次 Diff'
+  : props.workspaceCwd || (props.mode === 'files' ? '文件' : 'Diff'))
 
 function diffLineClass(line) {
   if (line.startsWith('+++') || line.startsWith('---')) return 'diff-meta'
@@ -132,7 +138,7 @@ async function toggleDirectory(entry) {
 }
 
 async function renderFilePreview() {
-  if (filePreview.value?.kind !== 'text') {
+  if (filePreview.value?.kind !== 'text' && !(filePreview.value?.kind === 'markdown' && requestedLine.value)) {
     filePreviewHtml.value = ''
     return
   }
@@ -174,7 +180,13 @@ async function selectFile(filePath, line = null) {
     const mediaKind = workspaceMediaKind(nextFile.path || filePath)
     if (mediaKind) nextFile.kind = mediaKind
     let nextObjectUrl = ''
-    if (nextFile.kind === 'image') {
+    if (nextFile.kind === 'text' && nextFile.mimeType === 'image/svg+xml') {
+      nextFile.kind = 'image'
+      nextFile.imageSrc = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(nextFile.content)
+      delete nextFile.content
+    } else if (nextFile.kind === 'text' && nextFile.mimeType === 'text/markdown') {
+      nextFile.kind = 'markdown'
+    } else if (['image', 'pdf'].includes(nextFile.kind)) {
       const objectUrl = await v2Api.taskFileObjectUrl(props.taskId, nextFile.path)
       if (version !== workspaceVersion || selectedPath.value !== filePath) URL.revokeObjectURL(objectUrl)
       else nextObjectUrl = objectUrl
@@ -199,6 +211,22 @@ async function selectTreeEntry(entry) {
 
 async function loadGitStatus(options = {}) {
   if (!props.taskId) return
+  const turnId = selectedTurnId.value || props.targetTurnId
+  if (turnId) {
+    const version = workspaceVersion
+    try {
+      const result = await v2Api.getTaskTurnFileChanges(props.taskId, turnId)
+      if (version !== workspaceVersion) return
+      gitStatus.value = {
+        available: true,
+        branch: '本次回复',
+        files: result.files.map(file => ({ ...file, status: 'modified', staged: false })),
+      }
+    } catch (cause) {
+      if (version === workspaceVersion && !options.quiet) error.value = cause.message
+    }
+    return
+  }
   if (gitLoadPromise) return gitLoadPromise
   gitLoading.value = true
   if (!options.quiet) error.value = ''
@@ -227,17 +255,21 @@ async function loadGitStatus(options = {}) {
   }
 }
 
-async function selectDiff(filePath) {
+async function selectDiff(filePath, requestedTurnId = '') {
   const requestVersion = ++diffRequestVersion
+  const turnId = requestedTurnId || selectedTurnId.value || props.targetTurnId
+  selectedTurnId.value = turnId
   selectedDiffPath.value = filePath
-  emit('selection-change', { path: filePath, line: null })
+  emit('selection-change', { path: filePath, line: null, ...(turnId ? { turnId } : {}) })
   diffLoading.value = true
   error.value = ''
   const version = workspaceVersion
   try {
-    const result = await v2Api.getTaskGitDiff(props.taskId, filePath)
+    const result = turnId
+      ? await v2Api.getTaskTurnFileDiff(props.taskId, turnId, filePath)
+      : await v2Api.getTaskGitDiff(props.taskId, filePath)
     if (version === workspaceVersion && requestVersion === diffRequestVersion && selectedDiffPath.value === filePath) {
-      diff.value = result.diff
+      diff.value = turnId ? { staged: '', unstaged: result.diff.diff } : result.diff
       displayedDiffPath.value = filePath
     }
   } catch (cause) {
@@ -261,10 +293,11 @@ async function openPath(target) {
   if (!target?.path) return
   const requestVersion = ++pathRequestVersion
   const version = workspaceVersion
-  if (target.intent === 'diff') {
-    await loadGitStatus({ quiet: true })
+  if (target.intent === 'diff' || target.intent === 'turn-diff') {
+    selectedTurnId.value = target.turnId || props.targetTurnId
+    await loadGitStatus({ quiet: true, path: target.path })
     if (version !== workspaceVersion || requestVersion !== pathRequestVersion) return
-    await selectDiff(target.path)
+    await selectDiff(target.path, selectedTurnId.value)
     return
   }
   await loadDirectory('')
@@ -275,7 +308,7 @@ async function openPath(target) {
 
 async function refreshGit(options = {}) {
   await loadGitStatus({ quiet: true })
-  if (selectedDiffPath.value && !options.preserveDiff) await selectDiff(selectedDiffPath.value)
+  if (selectedDiffPath.value && !options.preserveDiff) await selectDiff(selectedDiffPath.value, selectedTurnId.value || props.targetTurnId)
 }
 
 async function refreshPreview() {
@@ -295,18 +328,19 @@ watch(() => props.taskId, async () => {
   selectedPath.value = ''
   filePreview.value = null
   gitStatus.value = null
+  selectedTurnId.value = props.targetTurnId
   selectedDiffPath.value = ''
   displayedDiffPath.value = ''
   diff.value = null
   error.value = ''
   const version = workspaceVersion
   await Promise.all([loadDirectory(''), loadGitStatus({ quiet: true })])
-  if (version === workspaceVersion && props.targetPath) await openPath({ path: props.targetPath, line: props.targetLine, intent: props.mode })
+  if (version === workspaceVersion && props.targetPath) await openPath({ path: props.targetPath, line: props.targetLine, turnId: props.targetTurnId, intent: props.mode })
 }, { immediate: true })
 
 watch(() => props.isDark, renderFilePreview)
-watch(() => [props.visible, props.taskId, props.mode, props.tabbed], ([visible, taskId, mode, tabbed], _, onCleanup) => {
-  if (!visible || !taskId || mode !== 'diff' || !tabbed) return
+watch(() => [props.visible, props.taskId, props.mode, props.tabbed, props.targetTurnId], ([visible, taskId, mode, tabbed, turnId], _, onCleanup) => {
+  if (!visible || !taskId || mode !== 'diff' || !tabbed || turnId) return
   // Diff 可以独立于 Timeline 显示，复用事件连接监听文件变化。
   const events = createTaskEventSource(taskId, '', { snapshot: false })
   let timer
@@ -325,10 +359,10 @@ watch(() => [props.visible, props.taskId, props.mode, props.tabbed], ([visible, 
   events.addEventListener('timeline-synced', scheduleRefresh)
   onCleanup(() => { clearTimeout(timer); events.close() })
 }, { immediate: true })
-watch(() => [props.targetPath, props.targetLine], ([path, line]) => {
+watch(() => [props.targetPath, props.targetLine, props.targetTurnId], ([path, line, turnId]) => {
   if (!path) return
   const selected = props.mode === 'files' ? selectedPath.value : selectedDiffPath.value
-  if (path !== selected) openPath({ path, line, intent: props.mode })
+  if (path !== selected || turnId !== (selectedTurnId.value || props.targetTurnId)) openPath({ path, line, turnId, intent: props.mode })
   else if (props.mode === 'files' && line !== requestedLine.value) { requestedLine.value = line; renderFilePreview() }
 })
 watch(() => props.mode, (mode) => {
@@ -350,7 +384,7 @@ defineExpose({ openPath, refreshGit })
         <PhFiles v-if="mode === 'files'" class="h-4 w-4 shrink-0" />
         <PhGitBranch v-else class="h-4 w-4 shrink-0" />
         <span class="truncate font-mono text-xs font-medium" :title="drawerTitle">{{ drawerTitle }}</span>
-        <span v-if="mode === 'diff' && gitStatus?.files.length" class="tab-count">{{ gitStatus.files.length }}</span>
+        <span v-if="mode !== 'files' && gitStatus?.files.length" class="tab-count">{{ gitStatus.files.length }}</span>
       </div>
       <div class="flex items-center gap-0.5">
         <PxIconButton v-if="mode === 'files'" class="drawer-action h-8 w-8" :class="!showHiddenFiles ? 'is-active' : ''" :label="showHiddenFiles ? '隐藏点文件' : '显示点文件'" :aria-pressed="!showHiddenFiles" @click="showHiddenFiles = !showHiddenFiles"><PhEye v-if="showHiddenFiles" class="h-3.5 w-3.5" /><PhEyeSlash v-else class="h-3.5 w-3.5" /></PxIconButton>
@@ -401,10 +435,12 @@ defineExpose({ openPath, refreshGit })
             <span class="truncate font-mono text-[11px]" :title="filePreview.path">{{ filePreview.path }}</span>
             <span class="theme-muted-text shrink-0 text-[10px]">{{ formatBytes(filePreview.size) }}</span>
           </div>
-          <div v-if="filePreview.kind === 'text'" class="source-code-view" :style="{ '--source-code-gutter-width': '3.2rem' }">
+          <TimelineMarkdownBlock v-if="filePreview.kind === 'markdown' && !requestedLine" class="px-4 py-4" :text="filePreview.content" :is-dark="isDark" :workspace-cwd="workspaceCwd" :workspace-relative-base="filePreview.path.split('/').slice(0, -1).join('/')" :task-id="taskId" @open-workspace-path="openPath" />
+          <div v-else-if="filePreview.kind === 'text' || filePreview.kind === 'markdown'" class="source-code-view" :style="{ '--source-code-gutter-width': '3.2rem' }">
             <table class="source-code-view__table"><tbody v-html="filePreviewHtml.replaceAll('data-line=', 'data-preview-line=')" /></table>
           </div>
-          <div v-else-if="filePreview.kind === 'image'" class="flex min-h-full items-center justify-center p-4"><img v-if="filePreviewObjectUrl" class="max-h-full max-w-full object-contain" :src="filePreviewObjectUrl" :alt="filePreview.name" /></div>
+          <div v-else-if="filePreview.kind === 'image'" class="flex min-h-full items-center justify-center p-4"><img class="max-h-full max-w-full object-contain" :src="filePreview.imageSrc || filePreviewObjectUrl" :alt="filePreview.name" /></div>
+          <PdfDocumentPreview v-else-if="filePreview.kind === 'pdf' && filePreviewObjectUrl" class="absolute inset-x-0 top-[37px] h-[calc(100%-37px)]" :src="filePreviewObjectUrl" />
           <div v-else-if="['video', 'audio'].includes(filePreview.kind)" class="theme-muted-text flex flex-col items-center justify-center gap-3 p-6 text-center text-xs">
             <component :is="workspaceMediaKind(mode === 'files' ? filePreview.path : selectedDiffPath) === 'audio' ? PhMusicNotes : PhVideoCamera" class="h-8 w-8" />
             <button class="tool-button inline-flex items-center gap-2 px-3 py-2" @click="playVideo(filePreview.path)"><PhPlay class="h-4 w-4" />{{ workspaceMediaKind(mode === 'files' ? filePreview.path : selectedDiffPath) === 'audio' ? '播放音频' : '播放视频' }}</button>
@@ -422,12 +458,16 @@ defineExpose({ openPath, refreshGit })
             <div v-for="index in 8" :key="index" class="inspector-skeleton-line" :class="index % 3 === 0 ? 'is-short' : ''" />
           </div>
           <div v-else-if="gitStatus && !gitStatus.available" class="theme-muted-text px-4 py-8 text-center text-xs">当前工作区不在 Git 仓库中</div>
-          <div v-else-if="gitStatus && !gitStatus.files.length" class="theme-muted-text px-4 py-8 text-center text-xs">没有未提交的变更</div>
+          <div v-else-if="gitStatus && !gitStatus.files.length" class="theme-muted-text px-4 py-8 text-center text-xs">{{ mode === 'turn-diff' ? '本次回复没有文件变更' : '没有未提交的变更' }}</div>
           <template v-else>
             <div v-if="gitStatus?.branch" class="theme-muted-text flex h-7 items-center gap-1.5 px-3 text-[10px]"><PhGitBranch class="h-3 w-3" />{{ gitStatus.branch }}</div>
             <button v-for="file in gitStatus?.files" :key="file.path" type="button" class="change-row flex h-8 min-h-0 w-full min-w-0 items-center justify-start gap-2 border-0 px-3 text-left text-xs" :class="selectedDiffPath === file.path ? 'is-selected' : ''" :title="file.path" @click="selectDiff(file.path)">
               <span class="change-status w-4 shrink-0 text-center font-mono text-[10px]" :data-status="file.status">{{ statusLabel(file.status) }}</span>
               <span class="min-w-0 flex-1 truncate font-mono text-[11px]">{{ file.path }}</span>
+              <template v-if="mode === 'turn-diff'">
+                <span class="text-[10px] text-[var(--theme-successText)]">+{{ file.additions }}</span>
+                <span class="theme-danger-text text-[10px]">-{{ file.deletions }}</span>
+              </template>
               <span v-if="file.staged" class="theme-muted-text shrink-0 text-[9px]">S</span>
             </button>
           </template>

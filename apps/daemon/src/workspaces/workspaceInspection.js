@@ -6,6 +6,7 @@ import { promisify } from 'node:util'
 const execFileAsync = promisify(execFile)
 const MAX_TEXT_BYTES = 2 * 1024 * 1024
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024
+const MAX_PDF_BYTES = 25 * 1024 * 1024
 const MAX_DIFF_BYTES = 2 * 1024 * 1024
 const MAX_DIFF_LINES = 8000
 const GIT_TIMEOUT_MS = 10_000
@@ -18,6 +19,7 @@ const IMAGE_TYPES = new Map([
   ['.jpeg', 'image/jpeg'],
   ['.jpg', 'image/jpeg'],
   ['.png', 'image/png'],
+  ['.svg', 'image/svg+xml'],
   ['.webp', 'image/webp'],
 ])
 
@@ -35,6 +37,10 @@ const AUDIO_TYPES = new Map([
   ['.opus', 'audio/ogg'], ['.flac', 'audio/flac'], ['.aif', 'audio/aiff'], ['.aiff', 'audio/aiff'],
 ])
 
+const DOCUMENT_TYPES = new Map([
+  ['.pdf', 'application/pdf'],
+])
+
 const TEXT_TYPES = new Map([
   ['.css', 'text/css'],
   ['.csv', 'text/csv'],
@@ -45,7 +51,6 @@ const TEXT_TYPES = new Map([
   ['.json', 'application/json'],
   ['.md', 'text/markdown'],
   ['.mjs', 'text/javascript'],
-  ['.svg', 'image/svg+xml'],
   ['.ts', 'text/typescript'],
   ['.tsx', 'text/typescript'],
   ['.txt', 'text/plain'],
@@ -165,7 +170,7 @@ function looksBinary(buffer) {
 
 function mimeTypeFor(filePath, fallback = 'application/octet-stream') {
   const extension = path.extname(filePath).toLowerCase()
-  return IMAGE_TYPES.get(extension) || VIDEO_TYPES.get(extension) || AUDIO_TYPES.get(extension) || TEXT_TYPES.get(extension) || fallback
+  return IMAGE_TYPES.get(extension) || VIDEO_TYPES.get(extension) || AUDIO_TYPES.get(extension) || DOCUMENT_TYPES.get(extension) || TEXT_TYPES.get(extension) || fallback
 }
 
 export function readWorkspaceFile(cwd, requestedPath) {
@@ -186,6 +191,7 @@ export function readWorkspaceFile(cwd, requestedPath) {
   }
   if (VIDEO_TYPES.has(extension)) return { ...base, kind: 'video' }
   if (AUDIO_TYPES.has(extension)) return { ...base, kind: 'audio' }
+  if (DOCUMENT_TYPES.has(extension)) return { ...base, kind: stat.size <= MAX_PDF_BYTES ? 'pdf' : 'too_large' }
   if (stat.size > MAX_TEXT_BYTES) return { ...base, kind: 'too_large' }
 
   const content = fs.readFileSync(target.target)
@@ -193,19 +199,22 @@ export function readWorkspaceFile(cwd, requestedPath) {
   return { ...base, kind: 'text', content: content.toString('utf8') }
 }
 
-export function openWorkspaceFileStream(cwd, requestedPath, { allowVideo = false, allowAudio = false, range } = {}) {
+export function openWorkspaceFileStream(cwd, requestedPath, { allowVideo = false, allowAudio = false, allowPdf = false, allowSvg = false, range } = {}) {
   const target = resolveWorkspaceTarget(cwd, requestedPath)
   const stat = fs.statSync(target.target)
   if (!stat.isFile()) throw new WorkspaceInspectionError('not_a_file', '目标路径不是文件。')
   const extension = path.extname(target.target).toLowerCase()
   const mediaType = (allowVideo && VIDEO_TYPES.get(extension)) || (allowAudio && AUDIO_TYPES.get(extension))
-  const mimeType = IMAGE_TYPES.get(extension) || mediaType
+  const documentType = allowPdf && DOCUMENT_TYPES.get(extension)
+  const imageType = IMAGE_TYPES.get(extension)
+  const mimeType = (extension !== '.svg' || allowSvg ? imageType : null) || mediaType || documentType
   if (!mimeType) {
     throw new WorkspaceInspectionError('preview_unavailable', '该文件不支持原始内容预览。', 415)
   }
-  const maxBytes = mediaType ? Infinity : MAX_IMAGE_BYTES
+  const maxBytes = mediaType ? Infinity : documentType ? MAX_PDF_BYTES : MAX_IMAGE_BYTES
   if (stat.size > maxBytes) {
-    throw new WorkspaceInspectionError('preview_too_large', `${mediaType ? '音视频' : '图片'}超过 ${maxBytes / 1024 / 1024} MiB 预览上限。`, 413)
+    const fileType = mediaType ? '音视频' : documentType ? 'PDF' : '图片'
+    throw new WorkspaceInspectionError('preview_too_large', `${fileType}超过 ${maxBytes / 1024 / 1024} MiB 预览上限。`, 413)
   }
   const total = stat.size
   let start = 0

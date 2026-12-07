@@ -8,6 +8,7 @@ import { resolveBackgroundTaskOwnership } from './backgroundTaskOwnership.js'
 import { AgentContextUsageSchema } from '../../../../packages/protocol/src/agent.js'
 import { InteractionResponseSchema, validateInteractionResponse } from '../../../../packages/protocol/src/interaction.js'
 import { codexAsyncAnswerText } from '../../../../packages/protocol/src/codexAsyncQuestions.js'
+import { calculateFileChangeStats } from '../timeline/fileChangeStats.js'
 
 function nowIso() {
   return new Date().toISOString()
@@ -510,6 +511,11 @@ export class AgentManager {
       errorMessage: message,
       finishedAt: nowIso(),
     })
+    try {
+      this.captureCodexFileChangeSummary(agentId, turn)
+    } catch {
+      // 文件摘要是附加展示数据，生成失败不能阻断 Turn 收尾。
+    }
     if (status === 'failed') {
       this.commitTimeline({ agentId, turnId: turn.id, item: { type: 'error', code: 'provider_error', message } })
     }
@@ -542,6 +548,26 @@ export class AgentManager {
       runtime.releaseThreadWriter()
     }
     this.timelineSync.confirm(agent, turn.id)
+  }
+
+  captureCodexFileChangeSummary(agentId, turn) {
+    const agent = this.repository.getAgent(agentId)
+    if (agent?.providerId !== 'codex' || !this.repository.listTimelineRows) return
+    const task = this.repository.getTask(turn.taskId)
+    const environment = task && this.repository.getEnvironment(task.environmentId)
+    if (!environment?.cwd) return
+    const rows = this.repository.listTimelineRows(turn.taskId)
+    if (!rows.some(row => row.turnId === turn.id && row.item?.type === 'tool_call' && row.item.detail?.type === 'fileChange')) return
+    const result = calculateFileChangeStats(rows, environment.cwd, new Set([turn.id]))
+    if (!result.completeTurnIds.includes(turn.id)) return
+    const fileChanges = Object.entries(result.byTurn[turn.id] || {})
+      .map(([filePath, counts]) => ({ path: filePath, ...counts }))
+      .filter(change => change.additions || change.deletions)
+    this.commitTimeline({
+      agentId,
+      turnId: turn.id,
+      item: { type: 'system_notice', code: 'file_change_summary', text: '', fileChanges },
+    })
   }
 
   commitTimeline({ agentId, turnId, item }) {

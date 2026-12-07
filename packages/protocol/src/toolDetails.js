@@ -32,17 +32,75 @@ function fields(item) {
   const input = toolObject(rawInput)
   return { d, rawInput, input, kind: kindFor(item, d) }
 }
+export function codexChangeLineCounts(change) {
+  const diff = change.diff
+  if (typeof diff !== 'string') return null
+  const kind = change.kind?.type
+  if (kind === 'add' || kind === 'delete') {
+    const lines = diff ? diff.split('\n').filter((line, index, all) => index < all.length - Number(diff.endsWith('\n'))) : []
+    return {
+      additions: kind === 'add' ? lines.length : 0,
+      deletions: kind === 'delete' ? lines.length : 0,
+    }
+  }
+  if (kind !== 'update') return null
+  let inHunk = false
+  let additions = 0
+  let deletions = 0
+  for (const line of diff.split('\n')) {
+    const hunk = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/)
+    if (hunk) {
+      inHunk = true
+    } else if (inHunk && line.startsWith('+')) {
+      additions++
+    } else if (inHunk && line.startsWith('-')) {
+      deletions++
+    }
+  }
+  return inHunk ? { additions, deletions } : null
+}
+
+export function textReplacementLineCounts(before, after) {
+  if (typeof before !== 'string' || typeof after !== 'string') return null
+  const rows = createToolPatch(before, after).split('\n').slice(1)
+  return {
+    additions: rows.filter(line => line.startsWith('+')).length,
+    deletions: rows.filter(line => line.startsWith('-')).length,
+  }
+}
+
 export function toolSummary(item) {
   const { d, input, kind } = fields(item)
   const paths = []
-  const add = source => {
+  const add = (source, counts = null) => {
     if (!source || paths.length >= 3) return
-    const path = source.path || source.filePath || source.file_path || source.target
+    const path = source.path || source.filePath || source.file_path || source.target || source.target_file
     if (typeof path !== 'string' || paths.some(entry => entry.path === path)) return
     // 超长路径在详情中查看；不要产生指向被截断路径的错误链接。
     if (path.length > 200) return
     const line = Number(source.line ?? source.lineNumber ?? source.startLine ?? source.start_line)
-    paths.push({ path, ...(Number.isInteger(line) && line > 0 ? { line } : {}) })
+    const oldText = source.old_string ?? source.oldText ?? source.old_str
+    const newText = source.new_string ?? source.newText ?? source.new_str
+    let replacementCounts = counts || textReplacementLineCounts(oldText, newText)
+    if (!replacementCounts && Array.isArray(source.edits)) {
+      const editCounts = source.edits.map(edit => textReplacementLineCounts(
+        edit.old_string ?? edit.oldText ?? edit.old_str,
+        edit.new_string ?? edit.newText ?? edit.new_str,
+      ))
+      if (editCounts.length && editCounts.every(Boolean)) {
+        replacementCounts = editCounts.reduce((total, current) => ({
+          additions: total.additions + current.additions,
+          deletions: total.deletions + current.deletions,
+        }), { additions: 0, deletions: 0 })
+      }
+    }
+    paths.push({ path, ...replacementCounts, ...(Number.isInteger(line) && line > 0 ? { line } : {}) })
+  }
+  if (d.type === 'fileChange' && Array.isArray(d.changes)) {
+    for (const change of d.changes) {
+      if (change) add(change, codexChangeLineCounts(change))
+      if (paths.length >= 3) break
+    }
   }
   add(d); add(input)
   for (const list of [d.locations, d.changes, d.files, d.content]) {
