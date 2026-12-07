@@ -18,6 +18,20 @@ test('Claude、Codex、Kimi、Grok 命令输入输出使用统一详情', () => 
   }
 })
 
+test('Shell 命令摘要和详情隐藏启动 shell 参数并保留原始命令内容', () => {
+  const item = {
+    name: 'Bash',
+    detail: { type: 'claude_tool', input: { command: "/bin/zsh -lc 'git status --short && git diff --check'" }, output: 'ok' },
+  }
+  assert.equal(toolSummary(item).command, 'git status --short && git diff --check')
+  assert.equal(toolSummary(item).summary, 'git status --short && git diff --check')
+  assert.equal(toolSections(item).sections.find(section => section.id === 'command').text, 'git status --short && git diff --check')
+
+  const quoted = toolSummary({ name: 'Shell', detail: { command: `/bin/bash -lc 'printf "%s\\n" "hello world"'` } })
+  assert.equal(quoted.command, 'printf "%s\\n" "hello world"')
+  assert.equal(toolSummary({ name: 'Shell', detail: { command: 'git status --short' } }).command, 'git status --short')
+})
+
 test('修改片段、ACP diff 和未知 MCP 参数保留，二进制不混入正文', () => {
   const edit = toolSections({ name: 'Edit', detail: { input: { file_path: '/a', old_string: '旧', new_string: '新' } } })
   assert.equal(edit.sections.find(value => value.id === 'patch').text, '@@ 修改片段 @@\n-旧\n+新')

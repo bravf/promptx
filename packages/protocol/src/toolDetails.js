@@ -26,6 +26,51 @@ function kindFor(item, detail) {
   return 'unknown'
 }
 function clip(value, limit = 300) { return typeof value === 'string' ? value.slice(0, limit) : '' }
+function shellWords(value) {
+  const words = []
+  let word = ''
+  let quote = ''
+  let escaped = false
+  let started = false
+  for (const character of value) {
+    if (escaped) {
+      word += character
+      escaped = false
+      started = true
+    } else if (character === '\\' && quote !== "'") {
+      escaped = true
+      started = true
+    } else if (quote) {
+      if (character === quote) quote = ''
+      else word += character
+      started = true
+    } else if (character === "'" || character === '"') {
+      quote = character
+      started = true
+    } else if (/\s/.test(character)) {
+      if (started) words.push(word)
+      word = ''
+      started = false
+    } else {
+      word += character
+      started = true
+    }
+  }
+  if (escaped || quote) return null
+  if (started) words.push(word)
+  return words
+}
+
+function displayCommand(command, kind) {
+  if (kind !== 'shell' || typeof command !== 'string') return command
+  const words = shellWords(command)
+  if (!words?.length || !/^(?:sh|bash|zsh|fish|dash|ksh|csh|tcsh)$/.test(words[0].split('/').at(-1))) return command
+  for (let index = 1; index < words.length; index++) {
+    if (words[index] === '--command' && words[index + 1]) return words[index + 1]
+    if (/^-[^-]*c[^-]*$/.test(words[index]) && words[index + 1]) return words[index + 1]
+  }
+  return command
+}
 function fields(item) {
   const d = toolObject(item.detail)
   const rawInput = d.input ?? d.rawInput ?? d.arguments
@@ -106,8 +151,8 @@ export function toolSummary(item) {
   for (const list of [d.locations, d.changes, d.files, d.content]) {
     if (Array.isArray(list)) for (const value of list) { add(value); if (paths.length >= 3) break }
   }
-  const command = clip(d.command || input.command || input.cmd)
-  const summary = clip(input.description || d.description || command || paths[0]?.path || input.pattern || input.query || d.query || input.url || d.url || input.prompt || (kind === 'unknown' ? item.name : ''))
+  const command = clip(displayCommand(d.command || input.command || input.cmd, kind))
+  const summary = clip((kind === 'shell' ? command || input.description || d.description : input.description || d.description || command) || paths[0]?.path || input.pattern || input.query || d.query || input.url || d.url || input.prompt || (kind === 'unknown' ? item.name : ''))
   return {
     type: clip(d.type || 'unknown', 60), kind, displayName: names[kind], summary,
     ...(command ? { command } : {}), ...(paths.length ? { paths } : {}), hasDetails: true,
@@ -135,7 +180,8 @@ export function toolSections(item) {
     if (value === undefined || value === null) return
     sections.push({ id, title, format, ...hints, text: toolText(value) })
   }
-  const command = d.command || input.command || input.cmd
+  const rawCommand = d.command || input.command || input.cmd
+  const command = displayCommand(rawCommand, kind)
   if (command) add('command', '命令', command, 'code')
   const cwd = d.cwd || input.cwd || input.workdir
   if (cwd) add('cwd', '工作目录', cwd)

@@ -128,15 +128,16 @@ onBeforeUnmount(() => { stop(); document.removeEventListener('visibilitychange',
       <component :is="icon" class="theme-muted-text mt-0.5 h-3.5 w-3.5 shrink-0" />
       <span class="min-w-0 flex-1">
         <span class="flex min-w-0 items-center gap-2">
-          <span class="shrink-0 font-medium">{{ summary.displayName || item.name }}</span>
-          <span v-if="remote" class="theme-muted-text truncate">{{ summary.summary }}</span>
+          <span v-if="summary.kind !== 'shell' || !(summary.command || summary.summary)" class="shrink-0 font-medium">{{ summary.displayName || item.name }}</span>
+          <span v-if="summary.kind === 'shell' && (summary.command || summary.summary)" class="theme-muted-text min-w-0 flex-1 truncate font-mono text-[11px]" :title="summary.command || summary.summary">{{ summary.command || summary.summary }}</span>
+          <span v-else-if="remote" class="theme-muted-text truncate">{{ summary.summary }}</span>
           <PhCheck v-if="item.status === 'completed'" class="h-3.5 w-3.5 shrink-0" aria-label="执行完成" />
           <PhCircleNotch v-else-if="active" class="h-3.5 w-3.5 shrink-0 animate-spin" aria-label="执行中" />
           <PhWarningCircle v-else-if="item.status === 'failed'" class="theme-danger-text h-3.5 w-3.5 shrink-0" aria-label="工具执行失败" />
           <PhCircle v-else class="theme-muted-text h-3.5 w-3.5 shrink-0" :aria-label="item.status === 'canceled' ? '已取消' : '本轮已结束，未收到工具完成状态'" />
           <PhCaretRight class="theme-muted-text ml-auto h-3.5 w-3.5 shrink-0" :class="{ 'rotate-90': expanded }" />
         </span>
-        <span v-if="!remote && summary.summary" class="theme-muted-text tool-summary mt-1 block font-mono text-[11px]">{{ summary.summary }}</span>
+        <span v-if="!remote && summary.summary && summary.kind !== 'shell'" class="theme-muted-text tool-summary mt-1 block font-mono text-[11px]">{{ summary.summary }}</span>
       </span>
     </button>
     <div v-if="!remote && links.length || expanded && links.length" class="ml-5 mt-1 flex min-w-0 flex-wrap gap-x-3 gap-y-1">
