@@ -38,6 +38,7 @@ const preview = ref(null)
 const { sendBehavior, sendBehaviorOptions } = useSendBehavior()
 
 const uploading = computed(() => attachments.value.some((item) => item.status === 'uploading'))
+const hasComposerContent = computed(() => Boolean(text.value.trim()) || attachments.value.length > 0)
 const sendDisabled = computed(() => {
   const hasContent = Boolean(text.value.trim()) || attachments.value.some((item) => item.status === 'ready')
   return !hasContent || uploading.value || submitting.value || Boolean(props.blockedReason)
@@ -357,10 +358,23 @@ defineExpose({ restoreDraft })
             <circle v-if="contextUsage" class="context-ring-progress" :class="contextUsageTone" cx="8" cy="8" r="6" fill="none" stroke-width="2" stroke-linecap="round" :style="contextProgressStyle" />
           </svg>
         </div>
-        <PxIconButton v-if="running" class="h-8 w-8" label="停止" @click="emit('cancel')"><PhStopCircle class="h-4 w-4" /></PxIconButton>
-        <PxIconButton class="composer-send-button h-8 w-8" :label="blockedReason || ('发送')" :disabled="sendDisabled" @click="submit">
+        <PxIconButton
+          v-if="hasComposerContent"
+          class="composer-send-button h-8 w-8"
+          :label="blockedReason || '发送'"
+          :disabled="sendDisabled"
+          @click="submit"
+        >
           <PhCircleNotch v-if="submitting" class="h-4 w-4 animate-spin" />
           <PhPaperPlaneTilt v-else class="h-4 w-4" />
+        </PxIconButton>
+        <PxIconButton
+          v-else-if="running"
+          class="h-8 w-8"
+          label="停止"
+          @click="emit('cancel')"
+        >
+          <PhStopCircle class="h-4 w-4" />
         </PxIconButton>
       </div>
     </div>
