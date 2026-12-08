@@ -150,6 +150,7 @@ export class PiRuntime extends EventEmitter {
     this.interactions.expire()
     if (this.cancelRequested || this.lastAssistant?.stopReason === 'aborted') this.emit('turnCanceled', { runId })
     else if (error || this.lastAssistant?.stopReason === 'error') this.emit('turnFailed', Object.assign(error || new Error(this.lastAssistant.errorMessage || 'Pi 模型请求失败。'), { runId }))
+    else if (this.lastAssistant?.stopReason === 'length') this.emit('turnFailed', Object.assign(new Error('Pi 回复达到输出上限，内容可能不完整。'), { runId }))
     else this.emit('turnCompleted', { runId, usage: this.turnUsage || {} })
   }
 

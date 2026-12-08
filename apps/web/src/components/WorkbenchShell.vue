@@ -607,10 +607,12 @@ onBeforeUnmount(() => {
         <PxButton variant="primary" size="sm" class="sidebar-primary-action h-9 w-full justify-start px-2 text-left text-xs" @click="openConversationDialog()"><PhPlus class="h-4 w-4 shrink-0" /><span>新会话</span></PxButton>
         <PxButton variant="ghost" size="sm" class="sidebar-secondary-action mt-1 h-8 w-full justify-start px-2 text-left text-xs" @click="openImportDialog"><PhFolderOpen class="h-3.5 w-3.5 shrink-0" /><span>导入会话</span></PxButton>
       </div>
-      <div data-session-scroll class="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+      <div class="shrink-0 px-2 pb-2">
         <div class="session-list-switch flex items-center gap-1 py-1" role="group" aria-label="会话列表视图">
           <button v-for="view in [{ id: 'workspace', label: '工作区' }, { id: 'recent', label: '最近' }]" :key="view.id" type="button" class="session-view-button rounded-sm px-2 py-1.5 text-xs" :class="{ 'is-active': sessionListView === view.id }" :aria-pressed="sessionListView === view.id" :disabled="Boolean(renamingTaskId)" @click="switchSessionListView(view.id)">{{ view.label }}</button>
         </div>
+      </div>
+      <div data-session-scroll class="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         <template v-if="sessionListView === 'workspace'">
         <div v-for="project in projects" :key="project.id" class="workspace-group mb-2">
           <div class="workspace-heading group flex h-9 min-w-0 cursor-pointer items-center rounded-sm" :class="project.id === activeProjectId ? 'workspace-active' : ''" @click="toggleProject(project.id)">

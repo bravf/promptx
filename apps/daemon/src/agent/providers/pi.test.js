@@ -152,6 +152,17 @@ test('Pi 取消等待最终 settled，模型错误标记失败', async () => {
   } finally { runtime.close() }
 })
 
+test('Pi 回复达到输出上限时标记失败，避免截断回复伪装成完成', async () => {
+  const { runtime, send } = fixture()
+  try {
+    await runtime.startTurn([{ type: 'text', text: '分析项目' }], 'length')
+    const failed = once(runtime, 'turnFailed')
+    send({ type: 'message_end', message: { role: 'assistant', stopReason: 'length' } })
+    send({ type: 'agent_settled' })
+    assert.match((await failed)[0].message, /达到输出上限/)
+  } finally { runtime.close() }
+})
+
 test('Pi 主动关闭不报告运行时崩溃，意外退出则失败当前任务', async () => {
   const intentional = fixture()
   let intentionalExits = 0

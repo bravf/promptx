@@ -212,17 +212,21 @@ watch(
         </div>
         <fieldset class="v2-settings-group">
           <legend class="theme-heading mb-3 text-sm font-medium">内容宽度</legend>
-          <label v-for="option in layoutOptions" :key="option.value" class="theme-option flex min-h-11 cursor-pointer items-start gap-3 rounded-md border px-3 py-3" :class="contentWidth === option.value ? 'theme-option-active' : 'theme-option-idle'">
-            <input type="radio" name="content-width" :value="option.value" :checked="contentWidth === option.value" class="mt-0.5 h-4 w-4 shrink-0" @change="setContentWidth(option.value)" />
-            <span><span class="theme-heading block text-sm font-medium">{{ option.label }}</span><span class="theme-muted-text mt-1 block text-xs leading-5">{{ option.description }}</span></span>
-          </label>
+          <div class="grid gap-3">
+            <label v-for="option in layoutOptions" :key="option.value" class="theme-option flex min-h-11 cursor-pointer items-start gap-3 rounded-md border px-3 py-3" :class="contentWidth === option.value ? 'theme-option-active' : 'theme-option-idle'">
+              <input type="radio" name="content-width" :value="option.value" :checked="contentWidth === option.value" class="mt-0.5 h-4 w-4 shrink-0" @change="setContentWidth(option.value)" />
+              <span><span class="theme-heading block text-sm font-medium">{{ option.label }}</span><span class="theme-muted-text mt-1 block text-xs leading-5">{{ option.description }}</span></span>
+            </label>
+          </div>
         </fieldset>
         <fieldset class="v2-settings-group">
           <legend class="theme-heading mb-3 text-sm font-medium">用户消息位置</legend>
-          <label v-for="option in messagePositionOptions" :key="option.value" class="theme-option flex min-h-11 cursor-pointer items-start gap-3 rounded-md border px-3 py-3" :class="userMessagePosition === option.value ? 'theme-option-active' : 'theme-option-idle'">
-            <input type="radio" name="user-message-position" :value="option.value" :checked="userMessagePosition === option.value" class="mt-0.5 h-4 w-4 shrink-0" @change="setUserMessagePosition(option.value)" />
-            <span><span class="theme-heading block text-sm font-medium">{{ option.label }}</span><span class="theme-muted-text mt-1 block text-xs leading-5">{{ option.description }}</span></span>
-          </label>
+          <div class="grid gap-3">
+            <label v-for="option in messagePositionOptions" :key="option.value" class="theme-option flex min-h-11 cursor-pointer items-start gap-3 rounded-md border px-3 py-3" :class="userMessagePosition === option.value ? 'theme-option-active' : 'theme-option-idle'">
+              <input type="radio" name="user-message-position" :value="option.value" :checked="userMessagePosition === option.value" class="mt-0.5 h-4 w-4 shrink-0" @change="setUserMessagePosition(option.value)" />
+              <span><span class="theme-heading block text-sm font-medium">{{ option.label }}</span><span class="theme-muted-text mt-1 block text-xs leading-5">{{ option.description }}</span></span>
+            </label>
+          </div>
         </fieldset>
       </section>
 
