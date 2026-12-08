@@ -54,4 +54,8 @@ onBeforeUnmount(() => clearTimeout(copiedTimer))
 .timeline-message:hover .message-meta,
 .timeline-message:focus-within .message-meta { opacity: 1; }
 @media (hover: none) { .message-meta { opacity: 1; } }
+@media (max-width: 720px) {
+  .message-meta { height: auto; min-height: 44px; gap: 0.25rem; }
+  .message-meta :deep(.px-icon-button) { width: 44px; height: 44px; flex: none; }
+}
 </style>

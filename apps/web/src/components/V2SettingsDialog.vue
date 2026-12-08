@@ -185,8 +185,9 @@ watch(
           v-for="section in sections"
           :key="section.id"
           type="button"
-          class="v2-settings-nav-item flex h-9 shrink-0 items-center justify-start gap-2 rounded-sm border-0 px-3 text-left text-xs sm:w-full"
+          class="v2-settings-nav-item flex min-h-11 shrink-0 items-center justify-start gap-2 rounded-sm border-0 px-3 text-left text-xs sm:w-full"
           :class="activeSection === section.id ? 'is-active' : ''"
+          :aria-current="activeSection === section.id ? 'page' : undefined"
           @click="activeSection = section.id"
         >
           <component :is="section.icon" class="h-4 w-4 shrink-0" />
@@ -197,26 +198,28 @@ watch(
 
     <div class="v2-settings-content min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:px-8 sm:py-7">
       <section v-if="activeSection === 'appearance'" class="mx-auto w-full max-w-2xl">
-        <div class="mb-6">
+        <div class="v2-settings-section-heading">
           <h2 class="theme-heading text-lg font-semibold">外观</h2>
-          <p class="theme-muted-text mt-1 text-xs">选择 PromptX 的界面皮肤。</p>
+          <p class="theme-muted-text mt-1 text-xs leading-5">选择 PromptX 的界面主题。</p>
         </div>
         <ThemeToggle />
       </section>
 
       <section v-else-if="activeSection === 'layout'" class="mx-auto w-full max-w-2xl">
-        <h2 class="theme-heading text-lg font-semibold">布局</h2>
-        <p class="theme-muted-text mt-1 text-xs leading-5">调整内容宽度和用户消息位置。立即生效并保存在当前浏览器。</p>
-        <fieldset class="mt-6 space-y-2">
+        <div class="v2-settings-section-heading">
+          <h2 class="theme-heading text-lg font-semibold">布局</h2>
+          <p class="theme-muted-text mt-1 text-xs leading-5">调整 Timeline 的正文宽度和用户消息位置。更改会立即生效并保存在当前浏览器。</p>
+        </div>
+        <fieldset class="v2-settings-group">
           <legend class="theme-heading mb-3 text-sm font-medium">内容宽度</legend>
-          <label v-for="option in layoutOptions" :key="option.value" class="theme-option flex cursor-pointer items-start gap-3 rounded-sm border px-3 py-3" :class="contentWidth === option.value ? 'theme-option-active' : 'theme-option-idle'">
+          <label v-for="option in layoutOptions" :key="option.value" class="theme-option flex min-h-11 cursor-pointer items-start gap-3 rounded-md border px-3 py-3" :class="contentWidth === option.value ? 'theme-option-active' : 'theme-option-idle'">
             <input type="radio" name="content-width" :value="option.value" :checked="contentWidth === option.value" class="mt-0.5 h-4 w-4 shrink-0" @change="setContentWidth(option.value)" />
             <span><span class="theme-heading block text-sm font-medium">{{ option.label }}</span><span class="theme-muted-text mt-1 block text-xs leading-5">{{ option.description }}</span></span>
           </label>
         </fieldset>
-        <fieldset class="mt-6 space-y-2">
+        <fieldset class="v2-settings-group">
           <legend class="theme-heading mb-3 text-sm font-medium">用户消息位置</legend>
-          <label v-for="option in messagePositionOptions" :key="option.value" class="theme-option flex cursor-pointer items-start gap-3 rounded-sm border px-3 py-3" :class="userMessagePosition === option.value ? 'theme-option-active' : 'theme-option-idle'">
+          <label v-for="option in messagePositionOptions" :key="option.value" class="theme-option flex min-h-11 cursor-pointer items-start gap-3 rounded-md border px-3 py-3" :class="userMessagePosition === option.value ? 'theme-option-active' : 'theme-option-idle'">
             <input type="radio" name="user-message-position" :value="option.value" :checked="userMessagePosition === option.value" class="mt-0.5 h-4 w-4 shrink-0" @change="setUserMessagePosition(option.value)" />
             <span><span class="theme-heading block text-sm font-medium">{{ option.label }}</span><span class="theme-muted-text mt-1 block text-xs leading-5">{{ option.description }}</span></span>
           </label>
@@ -224,20 +227,25 @@ watch(
       </section>
 
       <section v-else-if="activeSection === 'timeline' && !remoteTransport" class="mx-auto w-full max-w-2xl">
-        <h2 class="theme-heading mb-5 text-lg font-semibold">执行过程</h2>
-        <div class="mt-5 border-t pt-5">
-          <label class="theme-heading mb-2 block text-sm font-medium" for="active-turn-send-behavior">运行中发送消息</label>
-          <p class="theme-muted-text mb-3 text-xs leading-5">选择会话正在运行时发送新消息的处理方式，设置保存在当前浏览器。</p>
-          <PxSelect
-            id="active-turn-send-behavior"
-            :model-value="sendBehavior"
-            :options="sendBehaviorOptions.map(({ value, label }) => ({ value, label }))"
-            @update:model-value="setSendBehavior"
-          />
-          <p class="theme-muted-text mt-2 text-xs leading-5">{{ sendBehaviorOptions.find(option => option.value === sendBehavior)?.description }}</p>
+        <div class="v2-settings-section-heading">
+          <h2 class="theme-heading text-lg font-semibold">执行过程</h2>
+          <p class="theme-muted-text mt-1 text-xs leading-5">控制运行中的消息处理方式和工具详情展示。</p>
         </div>
-        <label class="flex items-start justify-between gap-4 py-3">
-          <span><span class="theme-heading block text-sm font-medium">自动展开工具详情</span><span class="theme-muted-text mt-2 block text-xs leading-5">本地直连时，执行过程中的命令、文件修改等详情默认展开，包括历史记录。手动收起后保持收起，Relay 访问仍需手动展开。设置保存在当前浏览器。</span></span>
+        <div class="v2-settings-group">
+          <label class="theme-heading mb-2 block text-sm font-medium" for="active-turn-send-behavior">运行中发送消息</label>
+          <p class="theme-muted-text mb-3 text-xs leading-5">选择 Agent 执行期间新消息的处理方式。</p>
+          <div class="max-w-sm">
+            <PxSelect
+              id="active-turn-send-behavior"
+              :model-value="sendBehavior"
+              :options="sendBehaviorOptions.map(({ value, label }) => ({ value, label }))"
+              @update:model-value="setSendBehavior"
+            />
+          </div>
+          <p class="theme-muted-text mt-2 text-xs leading-5">{{ sendBehaviorOptions.find(option => option.value === sendBehavior)?.description }} 设置保存在当前浏览器。</p>
+        </div>
+        <label class="v2-settings-group flex cursor-pointer items-start justify-between gap-4">
+          <span><span class="theme-heading block text-sm font-medium">自动展开工具详情</span><span class="theme-muted-text mt-1 block text-xs leading-5">本地直连时，命令和文件修改详情默认展开。手动收起后会保持收起，Relay 访问仍需手动展开。设置保存在当前浏览器。</span></span>
           <input type="checkbox" class="mt-1 h-4 w-4 shrink-0" :checked="autoExpand" aria-label="自动展开工具详情" @change="setAutoExpand($event.target.checked)" />
         </label>
       </section>
@@ -245,10 +253,10 @@ watch(
       <ArchivedTasksSettings v-else-if="activeSection === 'archive'" @changed="emit('changed')" />
 
       <section v-else-if="activeSection === 'remote'" class="mx-auto w-full max-w-2xl">
-        <div class="mb-6 flex items-start justify-between gap-4">
+        <div class="v2-settings-section-heading flex items-start justify-between gap-3">
           <div>
             <h2 class="theme-heading text-lg font-semibold">远程访问</h2>
-            <p class="theme-muted-text mt-1 text-xs">通过端到端加密 Relay 从手机访问这台电脑。</p>
+            <p class="theme-muted-text mt-1 text-xs leading-5">通过端到端加密 Relay 从手机访问这台电脑。</p>
           </div>
           <div class="relay-status flex shrink-0 items-center gap-2 text-xs" :class="relayData?.relay?.connected ? 'is-connected' : ''">
             <span class="h-2 w-2 rounded-full" />{{ relayStatusLabel }}
@@ -259,19 +267,19 @@ watch(
         <template v-else>
           <div v-if="relayError" class="relay-error mb-4 rounded-sm px-3 py-2 text-xs">{{ relayError }}</div>
 
-          <label class="relay-toggle flex items-center justify-between gap-4 py-3">
-            <span><span class="theme-heading block text-sm font-medium">启用 Relay</span><span class="theme-muted-text mt-1 block text-xs">daemon 将主动连接公共 Relay。</span></span>
-            <input v-model="relayForm.enabled" type="checkbox" class="h-4 w-4" @change="saveRelay" />
+          <label class="relay-toggle flex min-h-11 cursor-pointer items-center justify-between gap-4 py-3">
+            <span><span class="theme-heading block text-sm font-medium">启用 Relay</span><span class="theme-muted-text mt-1 block text-xs leading-5">本机服务会主动连接公共 Relay。</span></span>
+            <input v-model="relayForm.enabled" type="checkbox" class="h-4 w-4 shrink-0" @change="saveRelay" />
           </label>
 
-          <div class="mt-5 grid gap-4">
+          <div class="v2-settings-group grid gap-4">
             <label class="block">
               <span class="theme-muted-text mb-1.5 block text-xs">Relay 地址</span>
-              <input v-model="relayForm.relayUrl" class="relay-input h-9 w-full rounded-sm px-3 font-mono text-xs" spellcheck="false" @change="saveRelay" />
+              <input v-model="relayForm.relayUrl" class="relay-input min-h-11 w-full rounded-sm px-3 font-mono text-xs" spellcheck="false" @change="saveRelay" />
             </label>
             <label class="block">
               <span class="theme-muted-text mb-1.5 block text-xs">公网 Web 地址</span>
-              <input v-model="relayForm.appUrl" class="relay-input h-9 w-full rounded-sm px-3 font-mono text-xs" spellcheck="false" @change="saveRelay" />
+              <input v-model="relayForm.appUrl" class="relay-input min-h-11 w-full rounded-sm px-3 font-mono text-xs" spellcheck="false" @change="saveRelay" />
             </label>
           </div>
 
@@ -281,13 +289,13 @@ watch(
             <div class="min-w-0">
               <div class="theme-heading text-sm font-medium">配对链接</div>
               <p class="theme-muted-text mt-1 text-xs">完整链接等同远程访问凭证，不要公开分享。</p>
-              <div class="relay-link mt-3 flex min-w-0 items-center gap-2 rounded-sm px-3 py-2">
+              <div class="relay-link mt-3 flex min-h-11 min-w-0 items-center gap-2 rounded-sm px-3 py-1">
                 <span class="min-w-0 flex-1 truncate font-mono text-[11px]">{{ relayData.pairing.url }}</span>
-                <PxIconButton class="h-7 w-7 shrink-0" :label="copied ? '已复制' : '复制链接'" @click="copyPairingUrl"><PhCheck v-if="copied" class="h-3.5 w-3.5" /><PhCopy v-else class="h-3.5 w-3.5" /></PxIconButton>
+                <PxIconButton class="h-10 w-10 shrink-0" :label="copied ? '已复制' : '复制链接'" @click="copyPairingUrl"><PhCheck v-if="copied" class="h-3.5 w-3.5" /><PhCopy v-else class="h-3.5 w-3.5" /></PxIconButton>
               </div>
               <div class="mt-4 flex flex-wrap gap-2">
-                <PxButton variant="secondary" size="sm" class="h-8 gap-1.5 text-xs" :disabled="relayLoading" @click="reconnectRelay"><PhArrowsClockwise class="h-3.5 w-3.5" :class="relayLoading ? 'animate-spin' : ''" />重新连接</PxButton>
-                <PxButton variant="secondary" size="sm" class="h-8 gap-1.5 text-xs" :disabled="relayLoading" @click="confirmReset = true"><PhArrowCounterClockwise class="h-3.5 w-3.5" />重置远程身份</PxButton>
+                <PxButton variant="secondary" size="sm" class="min-h-11 gap-1.5 px-3 text-xs" :disabled="relayLoading" @click="reconnectRelay"><PhArrowsClockwise class="h-3.5 w-3.5" :class="relayLoading ? 'animate-spin' : ''" />重新连接</PxButton>
+                <PxButton variant="secondary" size="sm" class="min-h-11 gap-1.5 px-3 text-xs" :disabled="relayLoading" @click="confirmReset = true"><PhArrowCounterClockwise class="h-3.5 w-3.5" />重置远程身份</PxButton>
               </div>
             </div>
             <img v-if="pairingQr" :src="pairingQr" alt="PromptX 远程访问二维码" class="relay-qr h-40 w-40 rounded-sm p-2" />
@@ -296,10 +304,11 @@ watch(
       </section>
 
       <section v-else class="mx-auto w-full max-w-2xl">
-        <div class="mb-6">
+        <div class="v2-settings-section-heading">
           <h2 class="theme-heading text-lg font-semibold">关于</h2>
+          <p class="theme-muted-text mt-1 text-xs leading-5">应用信息</p>
         </div>
-        <div class="v2-settings-about flex items-center justify-between gap-4 py-3">
+        <div class="v2-settings-about flex items-center justify-between gap-4 rounded-md border px-4 py-4">
           <div>
             <div class="theme-heading text-sm font-medium">PromptX</div>
             <div class="theme-muted-text mt-1 text-xs">本地 AI 编程工作台</div>
@@ -351,13 +360,28 @@ watch(
   color: var(--theme-textPrimary);
 }
 
+.v2-settings-nav-item:focus-visible {
+  outline: 2px solid var(--theme-focusRing);
+  outline-offset: -2px;
+}
+
 .v2-settings-content {
   background: var(--theme-appPanel);
 }
 
-.v2-settings-about {
+.v2-settings-section-heading {
+  margin-bottom: 1.5rem;
+}
+
+.v2-settings-group {
+  margin-top: 1.5rem;
   border-top: 1px solid var(--theme-borderMuted);
-  border-bottom: 1px solid var(--theme-borderMuted);
+  padding-top: 1.25rem;
+}
+
+.v2-settings-about {
+  border-color: var(--theme-borderMuted);
+  background: var(--theme-appPanelMuted);
 }
 
 .relay-status { color: var(--theme-textMuted); }
@@ -383,6 +407,37 @@ watch(
 @media (max-width: 639px) {
   .v2-settings-panel {
     border: 0;
+  }
+
+  .v2-settings-nav {
+    padding: 0.5rem 0.75rem;
+  }
+
+  .v2-settings-nav nav {
+    scrollbar-width: none;
+    overscroll-behavior-x: contain;
+  }
+
+  .v2-settings-nav nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .v2-settings-content {
+    padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
+  }
+
+  .v2-settings-nav-item {
+    padding-inline: 0.875rem;
+  }
+
+  .v2-settings-about {
+    padding: 1rem;
+  }
+}
+
+@media (min-width: 640px) {
+  .v2-settings-nav-item {
+    min-height: 2.25rem;
   }
 }
 

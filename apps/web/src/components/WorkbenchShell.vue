@@ -630,7 +630,7 @@ onBeforeUnmount(() => {
                     <PhPushPin v-if="task.pinnedAt" class="theme-muted-text h-3 w-3 shrink-0" aria-label="已置顶" />
                     <span v-if="sessionActivity(task).waiting" class="shrink-0 text-[10px] text-[var(--theme-warningText)]">待回答</span>
                     <PhCircleNotch v-else-if="sessionActivity(task).running" class="theme-muted-text h-3 w-3 shrink-0 animate-spin" />
-                    <span v-if="task.runningServiceCount" class="service-running-marker ml-auto flex w-9 shrink-0 items-center gap-0.5 text-[10px]" :title="`${task.runningServiceCount} 个服务运行中`" :aria-label="`${task.runningServiceCount} 个服务运行中`"><PhTerminalWindow class="h-4 w-4 shrink-0" weight="bold" aria-hidden="true" /><span>{{ task.runningServiceCount }}</span></span>
+                    <span v-if="task.runningServiceCount" class="service-running-marker ml-auto flex w-9 shrink-0 items-center gap-0.5 text-[10px]" :title="`${task.runningServiceCount} 个服务运行中`" :aria-label="`${task.runningServiceCount} 个服务运行中`"><PhTerminalWindow class="h-4 w-4 shrink-0" aria-hidden="true" /><span>{{ task.runningServiceCount }}</span></span>
                   </button>
                   <PxActionMenu class="agent-action" :label="`${task.title} 的更多操作`" :items="taskMenuItems(task)" @select="handleTaskMenu($event, task)" />
                 </div>
@@ -654,7 +654,7 @@ onBeforeUnmount(() => {
                   <PhPushPin v-if="task.pinnedAt" class="theme-muted-text h-3 w-3 shrink-0" aria-label="已置顶" />
                   <span v-if="sessionActivity(task).waiting" class="shrink-0 text-[10px] text-[var(--theme-warningText)]">待回答</span>
                   <PhCircleNotch v-else-if="sessionActivity(task).running" class="theme-muted-text h-3 w-3 shrink-0 animate-spin" aria-label="运行中" />
-                  <span v-if="task.runningServiceCount" class="service-running-marker ml-auto flex w-9 shrink-0 items-center gap-0.5 text-[10px]" :title="`${task.runningServiceCount} 个服务运行中`" :aria-label="`${task.runningServiceCount} 个服务运行中`"><PhTerminalWindow class="h-4 w-4 shrink-0" weight="bold" aria-hidden="true" /><span>{{ task.runningServiceCount }}</span></span>
+                  <span v-if="task.runningServiceCount" class="service-running-marker ml-auto flex w-9 shrink-0 items-center gap-0.5 text-[10px]" :title="`${task.runningServiceCount} 个服务运行中`" :aria-label="`${task.runningServiceCount} 个服务运行中`"><PhTerminalWindow class="h-4 w-4 shrink-0" aria-hidden="true" /><span>{{ task.runningServiceCount }}</span></span>
                 </div>
                 <div class="theme-muted-text mt-1 flex min-w-0 items-center gap-2 text-[11px]" :title="projectForTask(task)?.repositoryRoot"><PhFolder class="h-[1em] w-[1em] shrink-0" /><span class="truncate">{{ projectForTask(task)?.displayName || '未知工作区' }}</span></div>
               </button>
@@ -685,7 +685,7 @@ onBeforeUnmount(() => {
       <template #title><h2 class="text-sm font-semibold">新会话</h2></template>
       <form class="flex min-h-0 flex-col" @submit.prevent="createConversation">
         <div class="min-h-0 overflow-y-auto px-4 pt-4 sm:pt-5">
-          <PxField label="任务标题（可选）" for-id="task-title"><input id="task-title" v-model="taskTitle" class="tool-input" placeholder="任务标题" :disabled="creating" /></PxField>
+          <PxField label="任务标题（可选）" for-id="task-title"><input id="task-title" v-model="taskTitle" class="tool-input min-h-11" placeholder="任务标题" :disabled="creating" /></PxField>
           <PxField class="mt-4" label="目录" for-id="workspace-path" :error="directorySearchError">
             <DirectorySearchInput ref="projectPathInput" v-model="projectPath" :loading="directorySearchLoading" :open="directorySuggestionsOpen" :suggestions="directorySuggestions" :error="directorySearchError" :selected-index="selectedDirectoryIndex" :disabled="creating || directoryPicking" :picking="directoryPicking" @input="scheduleDirectorySearch" @keydown="handleDirectoryKeydown" @mouseenter="selectedDirectoryIndex = $event" @select="selectDirectory" @browse="browseDirectory" />
           </PxField>
@@ -696,7 +696,7 @@ onBeforeUnmount(() => {
               <div class="flex flex-wrap gap-2">
                 <label v-for="provider in providerOptions" :key="provider.value" class="conversation-radio relative cursor-pointer">
                   <input v-model="taskProvider" class="peer sr-only" type="radio" name="conversation-provider" :value="provider.value" />
-                  <span class="conversation-radio-option flex min-h-10 items-center justify-center gap-2 border px-3 py-2 text-xs">
+                  <span class="conversation-radio-option flex min-h-11 items-center justify-center gap-2 border px-3 py-2 text-xs">
                     <AgentProviderIcon :provider-id="provider.value" :label="provider.label" aria-hidden="true" />{{ provider.label }}
                   </span>
                 </label>
@@ -707,41 +707,41 @@ onBeforeUnmount(() => {
               <div class="flex flex-wrap gap-2">
                 <label v-for="option in executionOptions" :key="option.value" class="conversation-radio relative cursor-pointer">
                   <input v-model="executionKind" class="peer sr-only" type="radio" name="execution-kind" :value="option.value" />
-                  <span class="conversation-radio-option flex min-h-10 items-center justify-center border px-3 py-2 text-xs">{{ option.label }}</span>
+                  <span class="conversation-radio-option flex min-h-11 items-center justify-center border px-3 py-2 text-xs">{{ option.label }}</span>
                 </label>
               </div>
             </fieldset>
             <div v-if="executionKind === 'worktree'" class="mt-4 grid grid-cols-1 gap-4">
               <PxField label="基线" for-id="task-base-ref"><PxSelect id="task-base-ref" v-model="taskBaseRef" :options="baseRefOptions" :disabled="creating" aria-label="基线" /></PxField>
-              <PxField label="Worktree 名称（可选）"><input v-model="taskSlug" class="tool-input" placeholder="Worktree 名称" :disabled="creating" /></PxField>
+              <PxField label="Worktree 名称（可选）"><input v-model="taskSlug" class="tool-input min-h-11" placeholder="Worktree 名称" :disabled="creating" /></PxField>
             </div>
           </div>
         </div>
-        <div class="flex shrink-0 justify-end gap-2 px-4 pb-4 pt-6">
-          <PxButton size="sm" :disabled="creating" @click="closeDialog">取消</PxButton>
-          <PxButton type="submit" variant="primary" size="sm" :loading="creating" :disabled="!projectPath.trim() || !taskProvider">创建会话</PxButton>
+        <div class="conversation-actions flex shrink-0 justify-end gap-2 px-4 pb-4 pt-6">
+          <PxButton size="sm" class="min-h-11 sm:min-h-8" :disabled="creating" @click="closeDialog">取消</PxButton>
+          <PxButton type="submit" variant="primary" size="sm" class="min-h-11 sm:min-h-8" :loading="creating" :disabled="!projectPath.trim() || !taskProvider">创建会话</PxButton>
         </div>
       </form>
     </PxDialog>
 
     <PxDialog :open="dialog === 'import'" panel-class="import-dialog-panel h-[100dvh] max-w-none border-0 sm:h-[min(40rem,calc(100dvh-3rem))] sm:max-w-2xl sm:border" header-class="h-14 shrink-0 px-4 sm:px-5" body-class="flex min-h-0 flex-1 flex-col" @close="closeDialog">
       <template #title><h2 class="text-sm font-semibold">导入会话</h2></template>
-      <div class="flex min-h-0 flex-1 flex-col px-4 pb-4">
+      <div class="import-dialog-content flex min-h-0 flex-1 flex-col px-4 pb-4">
         <div class="import-layout flex min-h-0 flex-1 gap-3 pt-1">
           <aside class="import-provider-list flex w-28 shrink-0 flex-col gap-1 border-r pr-3">
-            <button type="button" class="import-provider-filter flex h-8 items-center justify-start px-2 text-left text-xs" :class="!importProviderFilter ? 'is-active' : ''" @click="selectImportProvider('')">全部 Provider</button>
-            <button v-for="provider in providers" :key="provider.id" type="button" class="import-provider-filter flex h-8 items-center justify-start gap-2 px-2 text-left text-xs" :class="importProviderFilter === provider.id ? 'is-active' : ''" @click="selectImportProvider(provider.id)"><AgentProviderIcon :provider-id="provider.id" :label="provider.label" aria-hidden="true" />{{ provider.label }}</button>
+            <button type="button" class="import-provider-filter flex h-8 shrink-0 items-center justify-start px-2 text-left text-xs" :class="!importProviderFilter ? 'is-active' : ''" :aria-pressed="!importProviderFilter" @click="selectImportProvider('')">全部 Provider</button>
+            <button v-for="provider in providers" :key="provider.id" type="button" class="import-provider-filter flex h-8 shrink-0 items-center justify-start gap-2 px-2 text-left text-xs" :class="importProviderFilter === provider.id ? 'is-active' : ''" :aria-pressed="importProviderFilter === provider.id" @click="selectImportProvider(provider.id)"><AgentProviderIcon :provider-id="provider.id" :label="provider.label" aria-hidden="true" />{{ provider.label }}</button>
           </aside>
           <section class="flex min-h-0 min-w-0 flex-1 flex-col">
-            <div class="relative shrink-0"><input v-model="importQuery" class="tool-input h-9 w-full pr-9 text-xs" placeholder="搜索标题、目录、Session ID 或首条消息" @input="scheduleImportSearch" /><PxIconButton v-if="importQuery" class="import-query-clear theme-muted-text absolute right-1 top-1/2 h-7 w-7 -translate-y-1/2" label="清空搜索" @click="clearImportQuery"><PhX class="h-3.5 w-3.5" /></PxIconButton><PhCircleNotch v-else-if="importLoading" class="theme-muted-text pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin" /></div>
+            <div class="relative shrink-0"><input v-model="importQuery" class="tool-input min-h-11 w-full pr-12 text-xs" placeholder="搜索标题、目录、Session ID 或首条消息" @input="scheduleImportSearch" /><PxIconButton v-if="importQuery" class="import-query-clear theme-muted-text absolute right-1 top-1/2 h-11 w-11 -translate-y-1/2" label="清空搜索" @click="clearImportQuery"><PhX class="h-3.5 w-3.5" /></PxIconButton><PhCircleNotch v-else-if="importLoading" class="theme-muted-text pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin" /></div>
             <div v-if="importError" class="error-row mt-3 rounded-sm border px-3 py-2 text-xs">{{ importError }}</div>
             <div class="relative mt-2 flex min-h-0 flex-1 flex-col">
               <div v-if="importLoading && !importSessions.length" class="theme-muted-text flex h-full items-center justify-center text-xs"><PhCircleNotch class="mr-2 h-4 w-4 animate-spin" />正在扫描本机 Provider 会话</div>
-              <div v-else-if="!importSessions.length" class="theme-muted-text flex h-full items-center justify-center text-xs">没有可导入的会话</div>
+              <div v-else-if="!importSessions.length" class="theme-muted-text flex h-full items-center justify-center text-xs">{{ importQuery.trim() ? '没有匹配的会话' : '没有可导入的会话' }}</div>
               <div v-else class="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain pr-1">
-                <button v-for="session in importSessions" :key="`${session.providerId}:${session.providerHandleId}`" type="button" class="import-session-row flex w-full min-w-0 items-center gap-3 rounded-sm border px-3 py-2 text-left" :disabled="Boolean(importingId)" @click="importSession(session)">
+                <button v-for="session in importSessions" :key="`${session.providerId}:${session.providerHandleId}`" type="button" class="import-session-row flex w-full min-w-0 items-center gap-3 rounded-sm border px-3 py-2 text-left" :disabled="Boolean(importingId)" :aria-busy="importingId === session.providerHandleId" @click="importSession(session)">
                   <span class="import-provider-mark flex h-7 w-7 shrink-0 items-center justify-center rounded-sm"><AgentProviderIcon :provider-id="session.providerId" :label="providerLabel(session.providerId)" class="h-4 w-4" aria-hidden="true" /></span>
-                  <span class="min-w-0 flex-1"><span class="flex items-center gap-2"><span class="truncate text-xs font-medium">{{ session.title }}</span><span class="theme-muted-text shrink-0 text-[10px]">{{ providerLabel(session.providerId) }}</span><span class="theme-muted-text ml-auto shrink-0 text-[10px]">{{ formatImportActivity(session.lastActivityAt) }}</span></span><span class="theme-muted-text mt-0.5 block truncate font-mono text-[10px]" :title="session.cwd || '未记录工作目录，将使用当前项目目录'">{{ session.cwd || '未记录工作目录，将使用当前项目目录' }}</span><span class="theme-muted-text mt-0.5 block truncate text-[11px]">{{ session.lastPromptPreview || session.firstPromptPreview }}</span></span>
+                  <span class="min-w-0 flex-1"><span class="import-session-title block truncate text-xs font-medium">{{ session.title }}</span><span class="import-session-meta theme-muted-text mt-0.5 flex min-w-0 items-center gap-2 text-[10px]"><span class="shrink-0">{{ providerLabel(session.providerId) }}</span><span class="opacity-60">·</span><span class="truncate">{{ formatImportActivity(session.lastActivityAt) }}</span></span><span class="theme-muted-text mt-0.5 block truncate font-mono text-[10px]" :title="session.cwd || '未记录工作目录，将使用当前项目目录'">{{ session.cwd || '未记录工作目录，将使用当前项目目录' }}</span><span class="theme-muted-text mt-0.5 block truncate text-[11px]">{{ session.lastPromptPreview || session.firstPromptPreview }}</span></span>
                   <PhCircleNotch v-if="importingId === session.providerHandleId" class="theme-muted-text h-4 w-4 shrink-0 animate-spin" /><span v-else class="theme-muted-text shrink-0 text-[10px]">导入</span>
                 </button>
               </div>
@@ -774,8 +774,8 @@ onBeforeUnmount(() => {
 .sidebar-primary-action:hover { filter: brightness(0.96); }
 .sidebar-secondary-action, .settings-entry { justify-content: flex-start; color: var(--theme-textMuted); }
 .sidebar-secondary-action:hover, .settings-entry:hover, .workspace-heading:hover { background: var(--theme-appPanelHover); color: var(--theme-textPrimary); }
-.workspace-active { color: var(--theme-text); }
-.task-navigation:focus-visible { outline: 1px solid var(--theme-focusRing); outline-offset: -1px; }
+.workspace-active { color: var(--theme-textPrimary); font-weight: 600; }
+.task-navigation:focus-visible { outline: 2px solid var(--theme-focusRing); outline-offset: -2px; }
 .workspace-toggle, .workspace-action, .agent-action { color: var(--theme-textMuted); }
 .workspace-action, .agent-action { border: 0; background: transparent; opacity: 0; }
 .workspace-heading:focus-within .workspace-action, .agent-row:focus-within .agent-action { opacity: 1; }
@@ -788,7 +788,7 @@ onBeforeUnmount(() => {
 .agent-dot-finished { background: var(--theme-success); }
 .agent-dot-failed { background: var(--theme-danger); }
 .agent-dot-waiting { background: var(--theme-warningText); }
-.agent-row.row-active { background: var(--theme-appPanelActive); }
+.agent-row.row-active { background: var(--theme-appPanelActive); box-shadow: inset 2px 0 0 var(--theme-accent); }
 .service-running-marker { color: var(--theme-success); }
 @media (hover: hover) and (pointer: fine) {
   .workspace-heading:hover .workspace-action, .agent-row:hover .agent-action { opacity: 1; }
@@ -799,10 +799,13 @@ onBeforeUnmount(() => {
 .conversation-radio input:checked + .conversation-radio-option { border-radius: var(--theme-controlRadius); border-color: var(--theme-primaryBorder); background: var(--theme-primaryBg); color: var(--theme-primaryText); }
 .conversation-radio input:focus-visible + .conversation-radio-option { outline: 2px solid var(--theme-focusRing); outline-offset: 2px; }
 .conversation-radio input:disabled + .conversation-radio-option { opacity: 0.5; cursor: not-allowed; }
-.session-view-button { color: var(--theme-textMuted); }
-.session-view-button:hover { background: var(--theme-appPanelHover); }
-.session-view-button.is-active { background: var(--theme-appPanelActive); color: var(--theme-textPrimary); }
-.session-view-button:focus-visible { outline: 1px solid var(--theme-focusRing); outline-offset: -1px; }
+.conversation-radio-option { transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease; }
+.session-list-switch { width: max-content; padding: 2px; border: 1px solid var(--theme-borderMuted); border-radius: var(--theme-controlRadius); background: var(--theme-appPanelMuted); }
+.session-view-button { min-height: 2rem; border-radius: calc(var(--theme-controlRadius) - 2px); color: var(--theme-textMuted); transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease; }
+.session-view-button:hover { color: var(--theme-textPrimary); }
+.session-view-button.is-active { background: var(--theme-appPanelStrong); color: var(--theme-textPrimary); box-shadow: 0 1px 2px color-mix(in srgb, var(--theme-textPrimary) 10%, transparent); }
+.session-view-button:disabled { cursor: not-allowed; opacity: 0.5; }
+.session-view-button:focus-visible { outline: 2px solid var(--theme-focusRing); outline-offset: -2px; }
 .recent-session-row { min-height: 56px; }
 .recent-session-group { --session-secondary-color: color-mix(in srgb, var(--theme-textMuted) 65%, var(--theme-appPanel)); }
 .recent-session-group .theme-muted-text,
@@ -810,6 +813,7 @@ onBeforeUnmount(() => {
 .error-row { border-color: var(--theme-danger); background: var(--theme-dangerSoft); color: var(--theme-dangerText); }
 .import-session-row { border-color: var(--theme-borderDefault); }
 .import-session-row:hover { background: var(--theme-appPanelHover); }
+.import-session-row:focus-visible { outline: 2px solid var(--theme-focusRing); outline-offset: 1px; }
 .import-provider-mark { background: var(--theme-appPanelInset); color: var(--theme-textMuted); }
 .import-provider-list { border-color: var(--theme-borderDefault); }
 .import-provider-filter { color: var(--theme-textMuted); }
@@ -831,9 +835,17 @@ onBeforeUnmount(() => {
   .mobile-panel-active { transform: translateX(0); opacity: 1; visibility: visible; pointer-events: auto; }
   .mobile-native-navigation .workspace-sidebar, .mobile-native-navigation .timeline-workspace { transition: none; }
   .workspace-action, .agent-action { opacity: 1; }
+  .workspace-heading { height: 2.75rem; }
+  .workspace-heading > button { min-height: 2.75rem; }
+  .workspace-action :deep(.px-icon-button), .agent-action :deep(.px-icon-button) { width: 2.5rem; height: 2.5rem; }
+  .agent-row:not(.recent-session-row) { height: 2.75rem; }
+  .agent-row:not(.recent-session-row) .task-navigation { height: 2.75rem; }
   .task-navigation { touch-action: manipulation; }
   .import-layout { flex-direction: column; }
   .import-provider-list { width: 100%; flex-direction: row; overflow-x: auto; border-right: 0; padding: 0 0 0.5rem; }
+  .import-provider-filter { min-height: 2.75rem; border-radius: var(--theme-controlRadius); }
+  .import-dialog-content { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+  .conversation-actions { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
 }
-@media (prefers-reduced-motion: reduce) { .skeleton-line { animation: none; } .workspace-sidebar, .timeline-workspace, .workspace-agents-enter-active, .workspace-agents-leave-active { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .skeleton-line { animation: none; } .workspace-sidebar, .timeline-workspace, .workspace-agents-enter-active, .workspace-agents-leave-active, .session-view-button { transition: none; } }
 </style>

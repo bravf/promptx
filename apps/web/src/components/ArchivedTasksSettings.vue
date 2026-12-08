@@ -146,9 +146,9 @@ onBeforeUnmount(() => clearTimeout(searchTimer))
       <p class="theme-muted-text mt-1 text-xs">归档只隐藏记录，不会删除 Timeline、目录或 Worktree。</p>
     </div>
 
-    <form class="archive-search flex h-9 items-center gap-2 rounded-sm border px-3" @submit.prevent="load">
+    <form class="archive-search flex min-h-11 items-center gap-2 rounded-sm border px-3 sm:min-h-9" @submit.prevent="load">
       <PhMagnifyingGlass class="theme-muted-text h-3.5 w-3.5 shrink-0" />
-      <input v-model="query" class="min-w-0 flex-1 bg-transparent text-xs outline-none" placeholder="搜索工作区、会话、Provider 或分支" />
+      <input v-model="query" class="min-w-0 flex-1 bg-transparent text-xs outline-none" aria-label="搜索归档工作区和会话" placeholder="搜索工作区、会话、Provider 或分支" />
       <PhCircleNotch v-if="loading" class="theme-muted-text h-3.5 w-3.5 animate-spin" />
     </form>
 
@@ -165,8 +165,8 @@ onBeforeUnmount(() => clearTimeout(searchTimer))
               <div class="theme-muted-text mt-1 text-[10px]">{{ project.activeTaskCount }} 个活动会话 · {{ project.archivedTaskCount }} 个归档会话 · 归档于 {{ formatDate(project.archivedAt) }}</div>
             </div>
             <div class="flex shrink-0 gap-2">
-              <PxButton size="sm" class="h-8 text-xs" :loading="pendingKey === `project:${project.id}`" :disabled="Boolean(pendingKey)" @click="restoreProject(project)"><PhArrowUUpLeft class="h-3.5 w-3.5" />恢复</PxButton>
-              <PxButton v-if="project.activeTaskCount + project.archivedTaskCount === 0" variant="danger" size="sm" class="h-8 text-xs" :disabled="Boolean(pendingKey)" @click="askDeleteProject(project)"><PhTrash class="h-3.5 w-3.5" />永久删除</PxButton>
+              <PxButton size="sm" class="h-11 text-xs sm:h-8" :loading="pendingKey === `project:${project.id}`" :disabled="Boolean(pendingKey)" @click="restoreProject(project)"><PhArrowUUpLeft class="h-3.5 w-3.5" />恢复</PxButton>
+              <PxButton v-if="project.activeTaskCount + project.archivedTaskCount === 0" variant="danger" size="sm" class="h-11 text-xs sm:h-8" :disabled="Boolean(pendingKey)" @click="askDeleteProject(project)"><PhTrash class="h-3.5 w-3.5" />永久删除</PxButton>
             </div>
           </article>
         </div>
@@ -186,19 +186,19 @@ onBeforeUnmount(() => clearTimeout(searchTimer))
                 <div class="theme-muted-text mt-1 text-[10px]">归档于 {{ formatDate(task.archivedAt) }}</div>
               </div>
               <div class="flex shrink-0 flex-wrap gap-2">
-                <PxButton v-if="taskAction(task) === 'restore'" size="sm" class="h-8 text-xs" :loading="pendingKey === `task:${task.id}`" :disabled="Boolean(pendingKey)" @click="restoreTask(task)"><PhArrowUUpLeft class="h-3.5 w-3.5" />恢复</PxButton>
-                <PxButton v-else-if="taskAction(task) === 'copy'" size="sm" class="h-8 text-xs" :loading="pendingKey === `task:${task.id}`" :disabled="Boolean(pendingKey)" @click="copyTask(task)"><PhCopySimple class="h-3.5 w-3.5" />复制到新 Worktree</PxButton>
-                <PxButton v-else-if="taskAction(task) === 'rebind'" size="sm" class="h-8 text-xs" :loading="pendingKey === `task:${task.id}`" :disabled="Boolean(pendingKey)" @click="rebindTask(task)"><PhFolderOpen class="h-3.5 w-3.5" />重新绑定目录</PxButton>
-                <PxButton v-else size="sm" class="h-8 text-xs" disabled>先恢复工作区</PxButton>
-                <PxButton v-if="task.environment?.kind === 'worktree' && task.environment?.ownership === 'promptx' && task.environment?.status !== 'removed'" size="sm" class="h-8 text-xs" :disabled="Boolean(pendingKey)" @click="askClean(task)"><PhPlugs class="h-3.5 w-3.5" />清理 Worktree</PxButton>
-                <PxButton variant="danger" size="sm" class="h-8 text-xs" :disabled="Boolean(pendingKey)" @click="askDeleteTask(task)"><PhTrash class="h-3.5 w-3.5" />永久删除</PxButton>
+                <PxButton v-if="taskAction(task) === 'restore'" size="sm" class="h-11 text-xs sm:h-8" :loading="pendingKey === `task:${task.id}`" :disabled="Boolean(pendingKey)" @click="restoreTask(task)"><PhArrowUUpLeft class="h-3.5 w-3.5" />恢复</PxButton>
+                <PxButton v-else-if="taskAction(task) === 'copy'" size="sm" class="h-11 text-xs sm:h-8" :loading="pendingKey === `task:${task.id}`" :disabled="Boolean(pendingKey)" @click="copyTask(task)"><PhCopySimple class="h-3.5 w-3.5" />复制到新 Worktree</PxButton>
+                <PxButton v-else-if="taskAction(task) === 'rebind'" size="sm" class="h-11 text-xs sm:h-8" :loading="pendingKey === `task:${task.id}`" :disabled="Boolean(pendingKey)" @click="rebindTask(task)"><PhFolderOpen class="h-3.5 w-3.5" />重新绑定目录</PxButton>
+                <PxButton v-else size="sm" class="h-11 text-xs sm:h-8" disabled>先恢复工作区</PxButton>
+                <PxButton v-if="task.environment?.kind === 'worktree' && task.environment?.ownership === 'promptx' && task.environment?.status !== 'removed'" size="sm" class="h-11 text-xs sm:h-8" :disabled="Boolean(pendingKey)" @click="askClean(task)"><PhPlugs class="h-3.5 w-3.5" />清理 Worktree</PxButton>
+                <PxButton variant="danger" size="sm" class="h-11 text-xs sm:h-8" :disabled="Boolean(pendingKey)" @click="askDeleteTask(task)"><PhTrash class="h-3.5 w-3.5" />永久删除</PxButton>
               </div>
             </div>
           </article>
         </div>
       </section>
     </template>
-    <div v-else-if="!loading" class="theme-empty-state mt-5 rounded-sm border border-dashed px-4 py-12 text-center text-xs">没有符合条件的归档记录</div>
+    <div v-else-if="!loading" class="theme-empty-state mt-5 rounded-md border border-dashed px-4 py-12 text-center text-xs">没有符合条件的归档记录</div>
   </section>
 
   <ConfirmDialog v-if="confirmation" :open="true" :title="confirmation.title" :description="confirmation.description"

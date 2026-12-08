@@ -27,7 +27,7 @@ function toggleAll() {
 </script>
 
 <template>
-  <section class="review-comments panel min-w-0 rounded-sm border text-sm" aria-label="审查意见">
+  <section class="review-comments panel min-w-0 rounded-md border text-sm" aria-label="审查意见">
     <h4 class="flex items-center gap-2 border-b px-3 py-2 font-semibold"><PhChatText aria-hidden="true" />{{ comments.length }} 条审查意见</h4>
     <ul class="space-y-2 p-3">
       <li v-for="(row, index) in rows" :key="index">

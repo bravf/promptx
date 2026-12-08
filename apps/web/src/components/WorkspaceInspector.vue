@@ -1,7 +1,7 @@
 <script setup>
 import { createTaskEventSource } from '../lib/taskEventSource.js'
 import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { PhCaretRight, PhFile, PhFiles, PhFileX, PhFolder, PhFolderOpen, PhGitBranch, PhEye, PhEyeSlash, PhImage as ImageIcon, PhLink, PhCircleNotch, PhArrowsClockwise, PhVideoCamera, PhMusicNotes, PhPlay, PhX } from '@phosphor-icons/vue'
+import { PhArrowLeft, PhCaretRight, PhFile, PhFiles, PhFileX, PhFolder, PhFolderOpen, PhGitBranch, PhEye, PhEyeSlash, PhImage as ImageIcon, PhLink, PhCircleNotch, PhArrowsClockwise, PhVideoCamera, PhMusicNotes, PhPlay, PhX } from '@phosphor-icons/vue'
 import { v2Api } from '../lib/v2Api.js'
 import { request } from '../lib/request.js'
 import { isRemoteTransport } from '../lib/transport.js'
@@ -32,6 +32,7 @@ const directoryCache = ref({})
 const expandedPaths = ref(new Set())
 const directoryLoading = ref(new Set())
 const selectedPath = ref('')
+const mobileDetailActive = ref(false)
 const filePreview = ref(null)
 const filePreviewHtml = ref('')
 const filePreviewObjectUrl = ref('')
@@ -166,6 +167,7 @@ async function renderFilePreview() {
 }
 
 async function selectFile(filePath, line = null) {
+  mobileDetailActive.value = true
   selectedPath.value = filePath
   requestedLine.value = line
   emit('selection-change', { path: filePath, line })
@@ -237,6 +239,7 @@ async function loadGitStatus(options = {}) {
       if (version !== workspaceVersion) return
       gitStatus.value = result.git
       if (selectedDiffPath.value && !result.git.files.some((file) => file.path === selectedDiffPath.value)) {
+        mobileDetailActive.value = false
         selectedDiffPath.value = ''
         displayedDiffPath.value = ''
         diff.value = null
@@ -256,6 +259,7 @@ async function loadGitStatus(options = {}) {
 }
 
 async function selectDiff(filePath, requestedTurnId = '') {
+  mobileDetailActive.value = true
   const requestVersion = ++diffRequestVersion
   const turnId = requestedTurnId || selectedTurnId.value || props.targetTurnId
   selectedTurnId.value = turnId
@@ -326,6 +330,7 @@ watch(() => props.taskId, async () => {
   directoryCache.value = {}
   expandedPaths.value = new Set()
   selectedPath.value = ''
+  mobileDetailActive.value = false
   filePreview.value = null
   gitStatus.value = null
   selectedTurnId.value = props.targetTurnId
@@ -366,6 +371,7 @@ watch(() => [props.targetPath, props.targetLine, props.targetTurnId], ([path, li
   else if (props.mode === 'files' && line !== requestedLine.value) { requestedLine.value = line; renderFilePreview() }
 })
 watch(() => props.mode, (mode) => {
+  mobileDetailActive.value = false
   error.value = ''
   if (mode === 'files') loadDirectory('')
   else loadGitStatus({ quiet: true })
@@ -381,21 +387,23 @@ defineExpose({ openPath, refreshGit })
   <aside class="workspace-inspector relative flex min-h-0 min-w-0 flex-col">
     <header class="flex h-12 shrink-0 items-center border-b px-3">
       <div class="flex min-w-0 flex-1 items-center gap-2">
-        <PhFiles v-if="mode === 'files'" class="h-4 w-4 shrink-0" />
-        <PhGitBranch v-else class="h-4 w-4 shrink-0" />
+        <span class="inspector-leading-slot flex h-11 w-11 shrink-0 items-center justify-center">
+          <PhFiles v-if="mode === 'files'" class="h-4 w-4" />
+          <PhGitBranch v-else class="h-4 w-4" />
+        </span>
         <span class="truncate font-mono text-xs font-medium" :title="drawerTitle">{{ drawerTitle }}</span>
         <span v-if="mode !== 'files' && gitStatus?.files.length" class="tab-count">{{ gitStatus.files.length }}</span>
       </div>
-      <div class="flex items-center gap-0.5">
-        <PxIconButton v-if="mode === 'files'" class="drawer-action h-8 w-8" :class="!showHiddenFiles ? 'is-active' : ''" :label="showHiddenFiles ? '隐藏点文件' : '显示点文件'" :aria-pressed="!showHiddenFiles" @click="showHiddenFiles = !showHiddenFiles"><PhEye v-if="showHiddenFiles" class="h-3.5 w-3.5" /><PhEyeSlash v-else class="h-3.5 w-3.5" /></PxIconButton>
-        <PxIconButton class="h-8 w-8" label="刷新" @click="refreshPreview"><PhArrowsClockwise class="h-3.5 w-3.5" :class="(directoryLoading.has('') || gitLoading) ? 'animate-spin' : ''" /></PxIconButton>
-        <PxIconButton v-if="!tabbed" class="h-8 w-8" label="关闭抽屉" @click="emit('close')"><PhX class="h-4 w-4" /></PxIconButton>
+      <div class="flex shrink-0 items-center gap-1">
+        <PxIconButton v-if="mode === 'files'" class="drawer-action h-11 w-11 shrink-0 sm:h-8 sm:w-8" :class="!showHiddenFiles ? 'is-active' : ''" :label="showHiddenFiles ? '隐藏点文件' : '显示点文件'" :aria-pressed="!showHiddenFiles" @click="showHiddenFiles = !showHiddenFiles"><PhEye v-if="showHiddenFiles" class="h-3.5 w-3.5" /><PhEyeSlash v-else class="h-3.5 w-3.5" /></PxIconButton>
+        <PxIconButton class="h-11 w-11 shrink-0 sm:h-8 sm:w-8" label="刷新" @click="refreshPreview"><PhArrowsClockwise class="h-3.5 w-3.5" :class="(directoryLoading.has('') || gitLoading) ? 'animate-spin' : ''" /></PxIconButton>
+        <PxIconButton v-if="!tabbed" class="h-11 w-11 shrink-0 sm:h-8 sm:w-8" label="关闭抽屉" @click="emit('close')"><PhX class="h-4 w-4" /></PxIconButton>
       </div>
     </header>
 
     <div v-if="error" class="inspector-error shrink-0 border-b px-3 py-2 text-xs">{{ error }}</div>
 
-    <InspectorSplitPane v-if="mode === 'files'" key="files" label="调整文件列表宽度">
+    <InspectorSplitPane v-if="mode === 'files'" key="files" label="调整文件列表宽度" :detail-active="mobileDetailActive">
       <template #list>
         <div class="file-tree min-h-0 min-w-0 overflow-auto py-1">
           <div v-if="directoryLoading.has('') && !directoryCache['']" class="inspector-skeleton p-2" role="status" aria-label="正在加载文件树">
@@ -405,12 +413,12 @@ defineExpose({ openPath, refreshGit })
             <div
               v-for="entry in visibleFiles"
               :key="entry.path"
-              class="tree-row group flex h-7 min-h-0 w-full min-w-0 items-center border-0 pr-2 text-left text-xs"
+              class="tree-row group flex h-11 min-h-0 w-full min-w-0 items-center border-0 pr-2 text-left text-xs sm:h-7"
               :class="selectedPath === entry.path ? 'is-selected' : ''"
               :style="{ paddingLeft: `${8 + entry.depth * 14}px` }"
               :title="entry.path"
             >
-              <button type="button" class="flex h-full min-w-0 flex-1 items-center gap-1.5 text-left" @click="selectTreeEntry(entry)">
+              <button type="button" class="flex h-full min-w-0 flex-1 items-center gap-1.5 text-left" :aria-pressed="selectedPath === entry.path" @click="selectTreeEntry(entry)">
               <PhCaretRight v-if="entry.type === 'directory'" class="h-3 w-3 shrink-0 transition-transform" :class="expandedPaths.has(entry.path) ? 'rotate-90' : ''" />
               <span v-else class="w-3 shrink-0" />
               <PhFolderOpen v-if="entry.type === 'directory' && expandedPaths.has(entry.path)" class="folder-icon h-3.5 w-3.5 shrink-0" />
@@ -420,7 +428,7 @@ defineExpose({ openPath, refreshGit })
               <span class="truncate">{{ entry.name }}</span>
               <PhCircleNotch v-if="directoryLoading.has(entry.path)" class="theme-muted-text ml-auto h-3 w-3 shrink-0 animate-spin" />
               </button>
-              <PxIconButton v-if="!isRemoteTransport()" class="ml-auto h-6 w-6 shrink-0 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" label="打开所在文件夹" :disabled="revealingFile" @click.stop="revealFile(entry.path)"><PhFolderOpen class="h-3.5 w-3.5" /></PxIconButton>
+              <PxIconButton v-if="!isRemoteTransport()" class="ml-auto h-10 w-10 shrink-0 opacity-100 sm:h-6 sm:w-6 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100" label="打开所在文件夹" :disabled="revealingFile" @click.stop="revealFile(entry.path)"><PhFolderOpen class="h-3.5 w-3.5" /></PxIconButton>
             </div>
           </template>
           <div v-if="directoryCache[''] && !visibleFiles.length" class="theme-muted-text px-3 py-8 text-center text-xs">工作区为空</div>
@@ -428,11 +436,12 @@ defineExpose({ openPath, refreshGit })
 
       </template>
       <div ref="previewPane" class="preview-pane relative min-h-0 min-w-0 flex-1 overflow-auto">
-        <div v-if="fileLoading && !filePreview" class="theme-muted-text flex h-full items-center justify-center"><PhCircleNotch class="h-4 w-4 animate-spin" /></div>
-        <div v-else-if="!filePreview" class="theme-muted-text flex h-full flex-col items-center justify-center p-5 text-center text-xs"><PhFiles class="mb-2 h-6 w-6" />选择文件进行预览</div>
+        <div v-if="fileLoading && !filePreview" class="theme-muted-text relative flex h-full items-center justify-center"><PxIconButton class="mobile-inspector-back absolute left-2 top-2 h-11 w-11" label="返回文件列表" @click="mobileDetailActive = false"><PhArrowLeft class="h-4 w-4" /></PxIconButton><PhCircleNotch class="h-4 w-4 animate-spin" /></div>
+        <div v-else-if="!filePreview" class="theme-muted-text relative flex h-full flex-col items-center justify-center p-5 text-center text-xs"><PxIconButton class="mobile-inspector-back absolute left-2 top-2 h-11 w-11" label="返回文件列表" @click="mobileDetailActive = false"><PhArrowLeft class="h-4 w-4" /></PxIconButton><PhFiles class="mb-2 h-6 w-6" />选择文件进行预览</div>
         <template v-else>
-          <div class="preview-heading sticky top-0 z-[1] flex min-w-0 items-center justify-between gap-2 border-b px-3 py-2">
-            <span class="truncate font-mono text-[11px]" :title="filePreview.path">{{ filePreview.path }}</span>
+          <div class="preview-heading sticky top-0 z-[1] flex min-w-0 items-center gap-2 border-b px-3 py-2">
+            <PxIconButton class="mobile-inspector-back h-11 w-11 shrink-0" label="返回文件列表" @click="mobileDetailActive = false"><PhArrowLeft class="h-4 w-4" /></PxIconButton>
+            <span class="min-w-0 flex-1 truncate font-mono text-[11px]" :title="filePreview.path">{{ filePreview.path }}</span>
             <span class="theme-muted-text shrink-0 text-[10px]">{{ formatBytes(filePreview.size) }}</span>
           </div>
           <TimelineMarkdownBlock v-if="filePreview.kind === 'markdown' && !requestedLine" class="px-4 py-4" :text="filePreview.content" :is-dark="isDark" :workspace-cwd="workspaceCwd" :workspace-relative-base="filePreview.path.split('/').slice(0, -1).join('/')" :task-id="taskId" @open-workspace-path="openPath" />
@@ -451,7 +460,7 @@ defineExpose({ openPath, refreshGit })
       </div>
     </InspectorSplitPane>
 
-    <InspectorSplitPane v-else key="diff" label="调整变更列表宽度">
+    <InspectorSplitPane v-else key="diff" label="调整变更列表宽度" :detail-active="mobileDetailActive">
       <template #list>
         <div class="changes-list min-h-0 min-w-0 overflow-auto py-1">
           <div v-if="gitLoading && !gitStatus" class="inspector-skeleton p-2" role="status" aria-label="正在加载 Git 变更">
@@ -461,7 +470,7 @@ defineExpose({ openPath, refreshGit })
           <div v-else-if="gitStatus && !gitStatus.files.length" class="theme-muted-text px-4 py-8 text-center text-xs">{{ mode === 'turn-diff' ? '本次回复没有文件变更' : '没有未提交的变更' }}</div>
           <template v-else>
             <div v-if="gitStatus?.branch" class="theme-muted-text flex h-7 items-center gap-1.5 px-3 text-[10px]"><PhGitBranch class="h-3 w-3" />{{ gitStatus.branch }}</div>
-            <button v-for="file in gitStatus?.files" :key="file.path" type="button" class="change-row flex h-8 min-h-0 w-full min-w-0 items-center justify-start gap-2 border-0 px-3 text-left text-xs" :class="selectedDiffPath === file.path ? 'is-selected' : ''" :title="file.path" @click="selectDiff(file.path)">
+            <button v-for="file in gitStatus?.files" :key="file.path" type="button" class="change-row flex h-11 min-h-0 w-full min-w-0 items-center justify-start gap-2 border-0 px-3 text-left text-xs sm:h-8" :class="selectedDiffPath === file.path ? 'is-selected' : ''" :aria-pressed="selectedDiffPath === file.path" :title="file.path" @click="selectDiff(file.path)">
               <span class="change-status w-4 shrink-0 text-center font-mono text-[10px]" :data-status="file.status">{{ statusLabel(file.status) }}</span>
               <span class="min-w-0 flex-1 truncate font-mono text-[11px]">{{ file.path }}</span>
               <template v-if="mode === 'turn-diff'">
@@ -477,7 +486,10 @@ defineExpose({ openPath, refreshGit })
       <div class="diff-pane relative min-h-0 min-w-0 flex-1 overflow-auto">
         <div v-if="!selectedDiffPath" class="theme-muted-text flex h-full flex-col items-center justify-center p-5 text-center text-xs"><PhGitBranch class="mb-2 h-6 w-6" />选择文件查看 Diff</div>
         <template v-else>
-          <div class="preview-heading sticky top-0 z-[1] border-b px-3 py-2 font-mono text-[11px]">{{ displayedDiffPath || selectedDiffPath }}</div>
+          <div class="preview-heading sticky top-0 z-[1] flex min-w-0 items-center gap-2 border-b px-3 py-2 font-mono text-[11px]">
+            <PxIconButton class="mobile-inspector-back h-11 w-11 shrink-0" label="返回变更列表" @click="mobileDetailActive = false"><PhArrowLeft class="h-4 w-4" /></PxIconButton>
+            <span class="truncate" :title="displayedDiffPath || selectedDiffPath">{{ displayedDiffPath || selectedDiffPath }}</span>
+          </div>
           <div v-if="diffVideo" class="theme-muted-text flex flex-col items-center justify-center gap-3 p-6 text-center text-xs">
             <component :is="workspaceMediaKind(mode === 'files' ? filePreview.path : selectedDiffPath) === 'audio' ? PhMusicNotes : PhVideoCamera" class="h-8 w-8" />
             <button class="tool-button inline-flex items-center gap-2 px-3 py-2" @click="playVideo(selectedDiffPath)"><PhPlay class="h-4 w-4" />{{ workspaceMediaKind(mode === 'files' ? filePreview.path : selectedDiffPath) === 'audio' ? '播放音频' : '播放视频' }}</button>
@@ -503,13 +515,14 @@ defineExpose({ openPath, refreshGit })
 .inspector-skeleton-line.is-short { width: 68%; }
 .inspector-loading-overlay { position: absolute; inset: 0; z-index: 5; display: flex; align-items: flex-start; justify-content: center; padding-top: 4rem; background: color-mix(in srgb, var(--theme-appPanel) 82%, transparent); color: var(--theme-textMuted); }
 @keyframes inspector-skeleton-pulse { 0%, 100% { opacity: 0.42; } 50% { opacity: 0.82; } }
-.drawer-action.is-active { background: var(--theme-accentSoft); color: var(--theme-accentText); }
+.drawer-action.is-active { background: radial-gradient(circle, var(--theme-accentSoft) 0 16px, transparent 16.5px); color: var(--theme-accentText); }
 .tab-count { min-width: 1rem; border-radius: 999px; background: var(--theme-appPanelStrong); padding: 0 0.3rem; text-align: center; font-size: 9px; }
 .tree-row, .change-row { transition: background-color 140ms ease, color 140ms ease; }
 .tree-row:hover, .change-row:hover { background: var(--theme-appPanelHover); }
-.tree-row.is-selected, .change-row.is-selected { background: var(--theme-appPanelActive); }
+.tree-row.is-selected, .change-row.is-selected { background: var(--theme-appPanelActive); box-shadow: inset 2px 0 0 var(--theme-accent); }
 .folder-icon { color: var(--theme-warningText); }
-.preview-heading, .diff-section-title { background: var(--theme-appPanelStrong); }
+.preview-heading, .diff-section-title { left: 0; right: 0; background: var(--theme-appPanelStrong); }
+.mobile-inspector-back { display: none; }
 .inspector-error { border-color: var(--theme-danger); background: var(--theme-dangerSoft); color: var(--theme-dangerText); }
 .inspector-warning { border-color: var(--theme-warning); background: var(--theme-warningSoft); color: var(--theme-warningText); }
 .source-code-view { min-width: max-content; }
@@ -520,7 +533,7 @@ defineExpose({ openPath, refreshGit })
 .source-code-view :deep(.source-code-view__line:hover) { background: var(--theme-appPanelHover); }
 .source-code-view :deep(.source-code-view__line.is-target-line) { background: var(--theme-infoSoft); }
 .source-code-view :deep([data-preview-line]) { scroll-margin-block: 4rem; }
-.diff-code { font-family: var(--theme-fontMono); font-size: 10px; line-height: 1.55; }
+.diff-code { font-family: var(--theme-fontMono); font-size: 11px; line-height: 1.55; }
 .diff-line { min-height: 1.55em; }
 .diff-add { background: var(--theme-successSoft); color: var(--theme-successText); }
 .diff-delete { background: var(--theme-dangerSoft); color: var(--theme-dangerText); }
@@ -533,5 +546,12 @@ defineExpose({ openPath, refreshGit })
 @media (prefers-reduced-motion: reduce) {
   .drawer-action, .tree-row, .change-row { transition: none; }
   .inspector-skeleton-line { animation: none; opacity: 0.62; }
+}
+@media (min-width: 640px) {
+  .diff-code { font-size: 10px; }
+}
+@media (max-width: 720px) {
+  .mobile-inspector-back { display: inline-flex; }
+  .preview-heading { min-height: 48px; padding-top: 0; padding-bottom: 0; }
 }
 </style>

@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { PhCopy, PhFolderOpen, PhInfo, PhArrowsClockwise, PhX } from '@phosphor-icons/vue'
+import { PhCheck, PhCopy, PhFolderOpen, PhInfo, PhArrowsClockwise, PhX } from '@phosphor-icons/vue'
 import { v2Api } from '../lib/v2Api.js'
 import PxButton from './PxButton.vue'
 import PxIconButton from './PxIconButton.vue'
@@ -84,14 +84,16 @@ watch(() => props.taskId, load, { immediate: true })
 
 <template>
   <aside class="task-details-drawer relative flex min-h-0 min-w-0 flex-col">
-    <header class="flex h-12 shrink-0 items-center border-b px-3">
+    <header class="details-header flex h-12 shrink-0 items-center border-b px-3">
       <div class="flex min-w-0 flex-1 items-center gap-2">
         <PhInfo class="h-4 w-4 shrink-0" />
         <h2 class="truncate text-xs font-medium" :title="task?.title || '任务详情'">{{ task?.title || '任务详情' }}</h2>
         <span v-if="task" class="details-status shrink-0 px-1.5 py-0.5 text-[9px]">{{ task.lifecycle === 'archived' ? '已归档' : '未归档' }}</span>
       </div>
-      <PxIconButton class="h-8 w-8" label="刷新详情" :disabled="loading" @click="load"><PhArrowsClockwise class="h-4 w-4" /></PxIconButton>
-      <PxIconButton v-if="!tabbed" class="h-8 w-8" label="关闭抽屉" @click="emit('close')"><PhX class="h-4 w-4" /></PxIconButton>
+      <div class="flex shrink-0 items-center gap-1">
+        <PxIconButton class="h-11 w-11 sm:h-8 sm:w-8" label="刷新详情" :disabled="loading" @click="load"><PhArrowsClockwise class="h-4 w-4" /></PxIconButton>
+        <PxIconButton v-if="!tabbed" class="h-11 w-11 sm:h-8 sm:w-8" label="关闭抽屉" @click="emit('close')"><PhX class="h-4 w-4" /></PxIconButton>
+      </div>
     </header>
     <div v-if="error" class="details-error shrink-0 border-b px-3 py-2 text-xs">{{ error }}</div>
     <div v-if="loading" class="details-loading min-h-0 flex-1 p-3" role="status" aria-label="正在加载任务详情">
@@ -112,9 +114,9 @@ watch(() => props.taskId, load, { immediate: true })
         <dl class="details-grid">
           <dt>执行方式</dt><dd>{{ environment.kind === 'worktree' ? '独立工作树（Worktree）' : '本地目录' }}</dd>
           <dt>目录状态</dt><dd>{{ ({ ready: '可用', clean: '可用', dirty: '有未提交改动', missing: '目录不存在', removed: '已移除', unavailable: '不可用' })[environment.status] || '未知' }}</dd>
-          <dt>目录</dt><dd class="flex items-start gap-1"><span class="min-w-0 flex-1 break-all font-mono">{{ environment.cwd }}</span><PxIconButton class="h-6 w-6 shrink-0" :label="copied === environment.cwd ? '已复制目录' : '复制目录'" @click="copyValue(environment.cwd)"><PhCopy class="h-3 w-3" /></PxIconButton></dd>
+          <dt>目录</dt><dd class="detail-copy-row flex items-start gap-1"><span class="min-w-0 flex-1 break-all font-mono">{{ environment.cwd }}</span><PxIconButton class="detail-copy-button h-11 w-11 shrink-0 sm:h-6 sm:w-6" :label="copied === environment.cwd ? '已复制目录' : '复制目录'" @click="copyValue(environment.cwd)"><PhCheck v-if="copied === environment.cwd" class="h-3.5 w-3.5" /><PhCopy v-else class="h-3 w-3" /></PxIconButton></dd>
           <template v-if="git?.available">
-            <dt>当前分支</dt><dd class="flex items-start gap-1"><span class="min-w-0 flex-1 break-all font-mono">{{ git.branch === 'HEAD' ? '游离 HEAD' : git.branch }}</span><PxIconButton class="h-6 w-6 shrink-0" :label="copied === git.branch ? '已复制分支名' : '复制分支名'" @click="copyValue(git.branch)"><PhCopy class="h-3 w-3" /></PxIconButton></dd>
+            <dt>当前分支</dt><dd class="detail-copy-row flex items-start gap-1"><span class="min-w-0 flex-1 break-all font-mono">{{ git.branch === 'HEAD' ? '游离 HEAD' : git.branch }}</span><PxIconButton class="detail-copy-button h-11 w-11 shrink-0 sm:h-6 sm:w-6" :label="copied === git.branch ? '已复制分支名' : '复制分支名'" @click="copyValue(git.branch)"><PhCheck v-if="copied === git.branch" class="h-3.5 w-3.5" /><PhCopy v-else class="h-3 w-3" /></PxIconButton></dd>
             <dt>工作区改动</dt><dd>{{ git.files.length ? `${git.files.length} 个未提交文件` : '无未提交改动' }}</dd>
             <dt>跟踪的远端分支</dt><dd class="break-all font-mono">{{ git.upstream || (git.upstream === undefined ? '暂无法获取，请更新本地服务' : '未关联远端分支') }}{{ git.upstreamGone ? '（已删除）' : '' }}</dd>
             <template v-if="git.upstream && !git.upstreamGone"><dt>同步状态</dt><dd>领先 {{ git.ahead }} · 落后 {{ git.behind }}<span class="theme-muted-text block text-[10px]">基于本地远端跟踪记录</span></dd></template>
@@ -142,6 +144,7 @@ watch(() => props.taskId, load, { immediate: true })
 <style scoped>
 .task-details-drawer { background: var(--theme-appPanel); border-color: var(--theme-borderDefault); box-shadow: var(--theme-shadowPanel); }
 .task-details-drawer header, .details-section { border-color: var(--theme-borderDefault); }
+.details-header > div:first-child { padding-right: 0.5rem; }
 .details-grid { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 0.75rem 1rem; align-items: baseline; line-height: 1.6; }
 .details-grid dt { color: var(--theme-textMuted); }
 .details-grid dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
@@ -150,6 +153,7 @@ watch(() => props.taskId, load, { immediate: true })
 .details-error { border-color: var(--theme-danger); background: var(--theme-dangerSoft); color: var(--theme-dangerText); }
 .details-skeleton-line { height: 1.75rem; margin-bottom: 0.5rem; border-radius: 2px; background: var(--theme-appPanelInset); opacity: 0.7; animation: details-skeleton-pulse 1.2s ease-in-out infinite; }
 .details-skeleton-line.is-short { width: 68%; }
+.detail-copy-row { align-items: flex-start; }
 @keyframes details-skeleton-pulse { 0%, 100% { opacity: 0.42; } 50% { opacity: 0.82; } }
 @media (prefers-reduced-motion: reduce) { .details-skeleton-line { animation: none; opacity: 0.62; } }
 </style>

@@ -856,7 +856,7 @@ onBeforeUnmount(() => {
     @pointerdown.capture="emit('focus')"
   >
     <header class="timeline-header flex h-14 shrink-0 items-center gap-2 border-b px-3">
-      <PxIconButton v-if="mobile" class="h-8 w-8" label="返回项目列表" @click="emit('back')"><PhArrowLeft class="h-4 w-4" /></PxIconButton>
+      <PxIconButton v-if="mobile" class="h-11 w-11" label="返回项目列表" @click="emit('back')"><PhArrowLeft class="h-4 w-4" /></PxIconButton>
       <div v-if="task" class="pane-heading min-w-0 flex-1" :title="currentBranch ? `${task.title} · ${projectDirectoryName} · ${currentBranch}` : task.title">
         <span class="pane-title block truncate text-xs font-semibold">{{ task.title }}</span>
         <span class="theme-muted-text flex min-w-0 items-center gap-1 text-[11px]">
@@ -872,10 +872,10 @@ onBeforeUnmount(() => {
         <SessionActions v-if="task" :key="`actions:${task.id}`" :task-id="task.id" :provider-id="task.providerId || task.agent?.providerId || ''" :busy="activity.busy || sending || stoppingTasks" :visible="paneVisible" @changed="emit('changed')" />
         <div v-if="timelineSyncing" class="timeline-sync-status theme-muted-text flex h-8 w-8 items-center justify-center" title="正在同步 Timeline" aria-label="正在同步 Timeline"><PhCircleNotch class="h-3.5 w-3.5 animate-spin" /></div>
         <div v-if="task" :title="activity.label" :aria-label="activity.label" class="status-chip flex items-center gap-1.5 px-1 py-1 text-[10px]"><span class="status-dot h-1.5 w-1.5 rounded-full" :class="activity.running ? 'status-dot-running' : ''" /><span class="status-text">{{ activity.label }}</span></div>
-        <PxIconButton v-if="task" class="drawer-trigger h-8 w-8" :class="terminalOpen ? 'is-active' : ''" label="终端" :aria-pressed="terminalOpen" @click="tabbed ? emit('open-tab', { type: 'terminal' }) : (terminalOpen = !terminalOpen)"><PhTerminalWindow class="h-4 w-4" /></PxIconButton>
-        <PxIconButton v-if="task" class="drawer-trigger h-8 w-8" :class="drawerMode === 'files' ? 'is-active' : ''" :label="drawerMode === 'files' ? '关闭文件抽屉' : '浏览文件'" :aria-pressed="drawerMode === 'files'" @click="toggleDrawer('files')"><PhFiles class="h-4 w-4" /></PxIconButton>
-        <PxIconButton v-if="task" class="drawer-trigger h-8 w-8" :class="drawerMode === 'diff' ? 'is-active' : ''" :label="drawerMode === 'diff' ? '关闭 Diff 抽屉' : '查看 Diff'" :aria-pressed="drawerMode === 'diff'" @click="toggleDrawer('diff')"><PhGitDiff class="h-4 w-4" /></PxIconButton>
-        <PxIconButton v-if="task" class="drawer-trigger h-8 w-8" :class="drawerMode === 'task-details' ? 'is-active' : ''" label="任务详情" :aria-pressed="drawerMode === 'task-details'" @click="toggleDrawer('task-details')"><PhInfo class="h-4 w-4" /></PxIconButton>
+        <PxIconButton v-if="task" class="drawer-trigger h-8 w-8 max-[720px]:h-11 max-[720px]:w-11" :class="terminalOpen ? 'is-active' : ''" label="终端" :aria-pressed="terminalOpen" @click="tabbed ? emit('open-tab', { type: 'terminal' }) : (terminalOpen = !terminalOpen)"><PhTerminalWindow class="h-4 w-4" /></PxIconButton>
+        <PxIconButton v-if="task" class="drawer-trigger h-8 w-8 max-[720px]:h-11 max-[720px]:w-11" :class="drawerMode === 'files' ? 'is-active' : ''" :label="drawerMode === 'files' ? '关闭文件抽屉' : '浏览文件'" :aria-pressed="drawerMode === 'files'" @click="toggleDrawer('files')"><PhFiles class="h-4 w-4" /></PxIconButton>
+        <PxIconButton v-if="task" class="drawer-trigger h-8 w-8 max-[720px]:h-11 max-[720px]:w-11" :class="drawerMode === 'diff' ? 'is-active' : ''" :label="drawerMode === 'diff' ? '关闭 Diff 抽屉' : '查看 Diff'" :aria-pressed="drawerMode === 'diff'" @click="toggleDrawer('diff')"><PhGitDiff class="h-4 w-4" /></PxIconButton>
+        <PxIconButton v-if="task" class="drawer-trigger h-8 w-8 max-[720px]:h-11 max-[720px]:w-11" :class="drawerMode === 'task-details' ? 'is-active' : ''" label="任务详情" :aria-pressed="drawerMode === 'task-details'" @click="toggleDrawer('task-details')"><PhInfo class="h-4 w-4" /></PxIconButton>
         <PxIconButton v-if="!mobile && !tabbed" class="split-trigger h-8 w-8" :label="splitEnabled ? '关闭此窗格' : '拆分 Timeline'" @click="splitEnabled ? emit('close') : emit('split')"><PhX v-if="splitEnabled" class="h-4 w-4" /><PhColumns v-else class="h-4 w-4" /></PxIconButton>
       </div>
     </header>
@@ -978,7 +978,7 @@ onBeforeUnmount(() => {
 @keyframes timeline-generating-pulse { 0%, 55%, 100% { opacity: 0.28; } 25% { opacity: 1; } }
 .error-row { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; border-color: var(--theme-danger); background: var(--theme-dangerSoft); color: var(--theme-dangerText); }
 .writer-blocked-row { border-color: var(--theme-warning); background: var(--theme-warningSoft); color: var(--theme-warningText); }
-.drawer-trigger.is-active { background: var(--theme-accentSoft); color: var(--theme-accentText); }
+.drawer-trigger.is-active { background: radial-gradient(circle, var(--theme-accentSoft) 0 16px, transparent 16.5px); color: var(--theme-accentText); }
 .workspace-drawer-enter-active { transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease; }
 .workspace-drawer-leave-active { transition: transform 180ms ease-in, opacity 150ms ease; }
 .workspace-drawer-enter-from, .workspace-drawer-leave-to { transform: translateX(100%); opacity: 0.35; }
@@ -990,6 +990,7 @@ onBeforeUnmount(() => {
   .task-timeline-pane { position: absolute; inset: 0; width: 100%; }
   .task-timeline-pane.panel { border-radius: 0; }
   .status-text { display: none; }
+  .timeline-area > :deep(.task-services) { width: min(360px, calc(100% - 24px)); max-height: min(60%, calc(100% - 24px)); }
 }
 @media (prefers-reduced-motion: reduce) {
   .workspace-drawer-enter-active, .workspace-drawer-leave-active, .timeline-generating-indicator { transition: none; }

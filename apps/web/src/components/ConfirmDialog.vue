@@ -71,13 +71,14 @@ const resolvedCancelText = computed(() => props.cancelText || '取消')
     </template>
 
     <div class="flex justify-end gap-2 px-5 py-4">
-      <PxButton size="sm" :disabled="loading" @click="emit('cancel')">
+      <PxButton size="sm" class="min-h-11 sm:min-h-8" :disabled="loading" @click="emit('cancel')">
         {{ resolvedCancelText }}
       </PxButton>
       <PxButton
         type="button"
         :variant="danger ? 'danger' : 'primary'"
         size="sm"
+        class="min-h-11 sm:min-h-8"
         :loading="loading"
         :disabled="loading"
         @click="emit('confirm')"

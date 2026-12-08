@@ -33,11 +33,21 @@ function close() {
   emit('close')
 }
 function handleKey(event) {
-  if (event.key !== 'Escape') return
-  if (document.fullscreenElement || video.value?.webkitDisplayingFullscreen) return
-  event.preventDefault()
-  event.stopImmediatePropagation()
-  close()
+  if (event.key === 'Escape') {
+    if (document.fullscreenElement || video.value?.webkitDisplayingFullscreen) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    close()
+    return
+  }
+  if (event.key !== 'Tab') return
+  const elements = [...(dialog.value?.querySelectorAll('button:not(:disabled), video[controls], audio[controls]') || [])]
+    .filter(element => element.getClientRects().length)
+  const index = elements.indexOf(document.activeElement)
+  if ((event.shiftKey && index <= 0) || (!event.shiftKey && index === elements.length - 1)) {
+    event.preventDefault()
+    elements[event.shiftKey ? elements.length - 1 : 0]?.focus()
+  }
 }
 async function load() {
   release()
@@ -82,9 +92,9 @@ onBeforeUnmount(() => {
 <template>
   <Teleport to="body">
     <div ref="dialog" role="dialog" aria-modal="true" :aria-label="`${mediaLabel}预览`" tabindex="-1" class="video-preview-backdrop fixed inset-0 z-[60] flex items-center justify-center overflow-hidden p-4 sm:p-6" @click.self="close">
-      <PxIconButton variant="secondary" class="image-preview-overlay__button absolute right-4 top-4 z-10 h-9 w-9" label="关闭预览" @click="close"><PhX class="h-4 w-4" /></PxIconButton>
+      <PxIconButton variant="secondary" class="image-preview-overlay__button absolute right-2 top-2 z-10 h-11 w-11 sm:right-4 sm:top-4 sm:h-9 sm:w-9" label="关闭预览" @click="close"><PhX class="h-4 w-4" /></PxIconButton>
       <MediaPreviewPlaceholder v-if="loading || error" :kind="kind" :error="error">
-        <button v-if="error" class="tool-button rounded-sm px-3 py-2" @click="load">重试</button>
+        <button v-if="error" class="tool-button min-h-11 rounded-sm px-3 py-2 text-xs" @click="load">重试</button>
       </MediaPreviewPlaceholder>
       <div v-if="kind === 'audio' && src && !error" class="audio-preview-panel flex w-full max-w-lg flex-col items-center gap-5 rounded-lg border p-6">
         <PhMusicNotes class="h-10 w-10" />

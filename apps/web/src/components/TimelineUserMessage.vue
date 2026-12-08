@@ -113,7 +113,17 @@ function movePreview(direction) {
 }
 
 function handlePreviewKey(event) {
-  if (!preview.value || !['Escape', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return
+  if (!preview.value) return
+  if (event.key === 'Tab') {
+    const elements = [...(previewElement.value?.querySelectorAll('button:not(:disabled)') || [])]
+    const index = elements.indexOf(document.activeElement)
+    if ((event.shiftKey && index <= 0) || (!event.shiftKey && index === elements.length - 1)) {
+      event.preventDefault()
+      elements[event.shiftKey ? elements.length - 1 : 0]?.focus()
+    }
+    return
+  }
+  if (!['Escape', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return
   event.preventDefault()
   event.stopImmediatePropagation()
   if (event.key === 'Escape') closePreview()
@@ -212,12 +222,12 @@ onBeforeUnmount(() => {
   </div>
 
   <Teleport to="body">
-  <div v-if="preview" ref="previewElement" role="dialog" aria-modal="true" aria-label="图片预览" tabindex="-1" class="modal-backdrop fixed inset-0 z-[60] flex items-center justify-center overflow-hidden p-6" @wheel.prevent="handleWheel" @click.self="closePreview">
-    <PxIconButton variant="secondary" class="image-preview-overlay__button absolute right-4 top-4 z-10 h-9 w-9" label="关闭预览" @click="closePreview"><PhX class="h-4 w-4" /></PxIconButton>
+  <div v-if="preview" ref="previewElement" role="dialog" aria-modal="true" aria-label="图片预览" tabindex="-1" class="modal-backdrop fixed inset-0 z-[60] flex items-center justify-center overflow-hidden p-4 sm:p-6" @wheel.prevent="handleWheel" @click.self="closePreview">
+    <PxIconButton variant="secondary" class="image-preview-overlay__button absolute right-2 top-2 z-10 h-11 w-11 sm:right-4 sm:top-4 sm:h-9 sm:w-9" label="关闭预览" @click="closePreview"><PhX class="h-4 w-4" /></PxIconButton>
     <template v-if="images.length > 1">
-      <PxIconButton variant="secondary" class="image-preview-overlay__button absolute left-3 top-1/2 z-10 h-9 w-9 -translate-y-1/2" label="上一张图片" :disabled="previewIndex <= 0" @click="movePreview(-1)"><PhCaretLeft class="h-4 w-4" /></PxIconButton>
-      <PxIconButton variant="secondary" class="image-preview-overlay__button absolute right-3 top-1/2 z-10 h-9 w-9 -translate-y-1/2" label="下一张图片" :disabled="previewIndex >= images.length - 1" @click="movePreview(1)"><PhCaretRight class="h-4 w-4" /></PxIconButton>
-      <span class="image-preview-overlay__button absolute bottom-3 z-10 rounded-sm px-2 py-1 text-xs" aria-live="polite">{{ previewIndex + 1 }} / {{ images.length }}</span>
+      <PxIconButton variant="secondary" class="image-preview-overlay__button absolute left-2 top-1/2 z-10 h-11 w-11 -translate-y-1/2 sm:left-3 sm:h-9 sm:w-9" label="上一张图片" :disabled="previewIndex <= 0" @click="movePreview(-1)"><PhCaretLeft class="h-4 w-4" /></PxIconButton>
+      <PxIconButton variant="secondary" class="image-preview-overlay__button absolute right-2 top-1/2 z-10 h-11 w-11 -translate-y-1/2 sm:right-3 sm:h-9 sm:w-9" label="下一张图片" :disabled="previewIndex >= images.length - 1" @click="movePreview(1)"><PhCaretRight class="h-4 w-4" /></PxIconButton>
+      <span class="image-preview-overlay__button absolute bottom-2 z-10 rounded-sm px-2 py-1 text-xs sm:bottom-3" aria-live="polite">{{ previewIndex + 1 }} / {{ images.length }}</span>
     </template>
     <div v-if="previewLoading" class="theme-muted-text pointer-events-none absolute inset-0 flex items-center justify-center gap-2 text-xs">
       <PhCircleNotch class="h-4 w-4 animate-spin" />

@@ -13,8 +13,11 @@
   --theme-fontSerif: "Anthropic Serif Web Text", "Anthropic Serif", "Noto Serif SC", "Source Han Serif SC", "Songti SC", SimSun, Georgia, serif;
   --theme-fontMono: "Anthropic Mono Variable", "Anthropic Mono", "Geist Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, Monaco, monospace;
   --theme-layoutRadius: 0.5rem;
+  --theme-cardRadius: 0.375rem;
   --theme-controlRadius: 0.25rem;
   --theme-buttonRadius: 0.25rem;
+  --theme-processDetailRadius: var(--theme-cardRadius);
+  --theme-processDetailBadgeRadius: var(--theme-controlRadius);
   --theme-codeViewFontSize: 12px;
   --theme-codeViewLineHeight: 1.5;
   --theme-codeViewGutterFontSize: 12px;
@@ -326,7 +329,7 @@ body {
     -webkit-tap-highlight-color: transparent;
   }
 
-  .px-button { border: 1px solid var(--theme-buttonBorder); border-radius: var(--theme-buttonRadius); }
+  .px-button { border: 1px solid var(--theme-buttonBorder); border-radius: var(--theme-buttonRadius); transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 100ms ease; }
   .px-button-sm { min-height: 2rem; padding: 0.375rem 0.75rem; font-size: 0.75rem; }
   .px-button-md { min-height: 2.25rem; padding: 0.5rem 1rem; font-size: 0.8125rem; }
   .px-button-lg { min-height: 2.625rem; padding: 0.625rem 1.125rem; font-size: 0.875rem; }
@@ -343,6 +346,8 @@ body {
   .px-icon-button:focus-visible,
   .px-select-trigger:focus-visible,
   .px-select-option:focus-visible { outline: 2px solid var(--theme-focusRing); outline-offset: 1px; }
+  .px-button:active:not(:disabled),
+  .px-icon-button:active:not(:disabled) { transform: scale(0.97); }
   .px-button:disabled,
   .px-icon-button:disabled,
   .px-select-trigger:disabled { cursor: not-allowed; }
@@ -351,7 +356,8 @@ body {
   .px-button-secondary:disabled { border-color: color-mix(in srgb, var(--theme-buttonBorder) 68%, var(--theme-borderDefault)); background: color-mix(in srgb, var(--theme-buttonBg) 72%, var(--theme-appPanelMuted)); color: var(--theme-textMuted); }
   .px-button-danger:disabled { border-color: color-mix(in srgb, var(--theme-danger) 42%, var(--theme-borderDefault)); background: color-mix(in srgb, var(--theme-danger) 14%, var(--theme-appPanel)); color: var(--theme-dangerText); }
 
-  .px-icon-button { border-radius: 9999px; color: var(--theme-textMuted); }
+  .px-icon-button { border-radius: 9999px; color: var(--theme-textMuted); transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 100ms ease; }
+  .px-icon-button:disabled { opacity: 0.48; }
   .px-icon-button-sm { width: 1.75rem; height: 1.75rem; }
   .px-icon-button-md { width: 2rem; height: 2rem; }
   .px-icon-button-lg { width: 2.375rem; height: 2.375rem; }
@@ -374,15 +380,26 @@ body {
   .px-alert-dismiss { display: inline-flex; height: 1.5rem; width: 1.5rem; flex-shrink: 0; align-items: center; justify-content: center; color: currentColor; }
   .px-alert-dismiss:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
 
-  .px-select-trigger { min-height: 2.25rem; border: 1px solid var(--theme-inputBorder); border-radius: var(--theme-controlRadius); background: var(--theme-inputBg); color: var(--theme-textPrimary); padding: 0.5rem 0.75rem; }
+  .px-select-trigger { min-height: 2.25rem; border: 1px solid var(--theme-inputBorder); border-radius: var(--theme-controlRadius); background: var(--theme-inputBg); color: var(--theme-textPrimary); padding: 0.5rem 0.75rem; transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease; }
   .px-select-sm .px-select-trigger { min-height: 2rem; padding: 0.375rem 0.625rem; font-size: 0.75rem; }
   .px-select-pill .px-select-trigger { border-color: transparent; border-radius: 9999px; background: var(--theme-appPanelMuted); color: var(--theme-textMuted); }
   .px-select-trigger:hover:not(:disabled) { border-color: var(--theme-borderStrong); }
-  .px-select-menu { border-color: var(--theme-borderDefault); background: var(--theme-appPanelStrong); box-shadow: var(--theme-shadowPopover); }
+  .px-select-trigger[data-state='open'] > svg:last-child { transform: rotate(180deg); }
+  .px-select-menu { min-width: max(var(--reka-select-trigger-width), 9rem); max-height: var(--reka-select-content-available-height, 20rem); border-color: var(--theme-borderDefault); background: var(--theme-appPanelStrong); box-shadow: var(--theme-shadowPopover); }
   .px-select-option { min-height: 2.25rem; color: var(--theme-textPrimary); }
-  .px-select-option:hover:not(:disabled), .px-select-option.is-active:not(:disabled) { background: var(--theme-appPanelActive); }
-  .px-select-option[aria-selected='true'] { color: var(--theme-accentText); }
-  .px-select-option.is-disabled { cursor: not-allowed; opacity: 0.45; }
+  .px-select-option[data-highlighted] { background: var(--theme-appPanelActive); }
+  .px-select-option[data-state='checked'] { color: var(--theme-accentText); }
+  .px-select-option[data-disabled] { cursor: not-allowed; opacity: 0.45; }
+
+  @media (max-width: 640px) {
+    .px-select-trigger, .px-select-sm .px-select-trigger { min-height: 2.75rem; }
+    .px-select-option { min-height: 2.75rem; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .px-button, .px-icon-button, .px-select-trigger, .px-select-option { transition-duration: 0.01ms; }
+    .px-button:active:not(:disabled), .px-icon-button:active:not(:disabled) { transform: none; }
+  }
 
   .px-drawer-backdrop { background: color-mix(in srgb, var(--theme-modalBackdrop) 70%, transparent); }
   .px-drawer-panel { width: var(--px-drawer-width); min-width: min(20rem, 100vw); border-left: 1px solid var(--theme-borderDefault); background: var(--theme-appPanel); box-shadow: var(--theme-shadowPanel); outline: none; }
@@ -1069,11 +1086,6 @@ body {
       color-mix(in srgb, var(--theme-appPanelStrong) 88%, var(--theme-appPanelMuted) 12%);
   }
 
-  :root[data-theme='promptx-aqua-classic'] {
-    --theme-processDetailRadius: 0.4rem;
-    --theme-processDetailBadgeRadius: 0.35rem;
-  }
-
   :root[data-theme='promptx-aqua-classic'] .app-shell {
     background: var(--theme-shellGradient);
   }
@@ -1276,11 +1288,6 @@ body {
     box-shadow:
       inset 0 1px 0 rgba(255, 255, 255, 0.46),
       0 10px 20px rgba(91, 113, 102, 0.06);
-  }
-
-  :root[data-theme='promptx-glass-light'] {
-    --theme-processDetailRadius: 0.6rem;
-    --theme-processDetailBadgeRadius: 0.6rem;
   }
 
   :root[data-theme='promptx-glass-light'] .codex-markdown pre,

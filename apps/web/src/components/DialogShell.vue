@@ -22,7 +22,7 @@ const props = defineProps({
   },
   headerClass: {
     type: String,
-    default: 'px-4 py-4 sm:px-5',
+    default: 'px-4 py-2 sm:px-5 sm:py-3',
   },
   bodyClass: {
     type: String,
@@ -176,7 +176,7 @@ onBeforeUnmount(() => {
         <section ref="panelRef" class="panel dialog-shell-panel flex min-h-0 w-full flex-col overflow-hidden" :class="panelClass" role="dialog" aria-modal="true" tabindex="-1">
           <div
             v-if="$slots.title || $slots.header || $slots['header-actions'] || showClose"
-            class="theme-divider flex items-center justify-between gap-4 border-b"
+            class="dialog-shell-header theme-divider flex items-center justify-between gap-4 border-b"
             :class="headerClass"
           >
             <div class="min-w-0 flex-1">
@@ -190,7 +190,7 @@ onBeforeUnmount(() => {
               <PxIconButton
                 v-if="showClose"
                 type="button"
-                class="h-8 w-8 shrink-0"
+                class="h-11 w-11 shrink-0 sm:h-8 sm:w-8"
                 label="关闭"
                 :disabled="closeDisabled"
                 @click="requestClose"

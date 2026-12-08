@@ -169,7 +169,7 @@ onBeforeUnmount(() => clearInterval(clockTimer))
 <template>
   <section class="timeline-turn min-w-0">
     <article v-for="entry in turn.userEntries" :key="entry.seqStart" class="timeline-message mb-5 flex min-w-0 max-w-full flex-col" :class="userMessagePosition === 'left' ? 'items-start' : 'items-end'" :data-timeline-seq="entry.seqEnd">
-      <div class="flex min-w-0 max-w-[85%] items-start gap-3" :class="userMessagePosition === 'left' ? 'flex-row-reverse' : ''">
+      <div class="flex min-w-0 max-w-full items-start gap-2 sm:max-w-[85%] sm:gap-3" :class="userMessagePosition === 'left' ? 'flex-row-reverse' : ''">
         <div class="min-w-0">
           <TimelineUserMessage :content="entry.item.content" :is-dark="isDark" :workspace-cwd="workspaceCwd" :task-id="taskId" @rendered="emit('rendered')" @open-workspace-path="emit('open-workspace-path', $event)" />
           <TimelineMessageMeta :text="userMessageCopyText(entry.item.content)" :timestamp="entry.timestamp" :align="userMessagePosition" />
@@ -178,13 +178,13 @@ onBeforeUnmount(() => clearInterval(clockTimer))
       </div>
     </article>
 
-    <section v-if="showProcess" class="process-group mb-5 ml-7">
+    <section v-if="showProcess" class="process-group mb-5 ml-4 sm:ml-7">
       <button v-if="hasProcessEntries" type="button" class="process-toggle theme-muted-text inline-flex items-center gap-1.5 py-1 text-left text-xs" :aria-expanded="expanded" @click="toggleProcess">
         <span>{{ heading }}</span>
         <PhCaretRight class="h-3.5 w-3.5 shrink-0 transition-transform" :class="expanded ? 'rotate-90' : ''" />
       </button>
       <div v-else class="theme-muted-text py-1 text-xs">{{ heading }}</div>
-      <div v-if="expanded && hasProcessEntries" class="process-content pb-1 pl-5 pt-1">
+      <div v-if="expanded && hasProcessEntries" class="process-content pb-1 pl-3 pt-1 sm:pl-5">
         <div v-for="entry in visibleProcessEntries" :key="`${entry.seqStart}-${entry.item.callId || entry.item.type}`" class="process-entry py-1.5 text-xs">
           <TimelineMarkdown review-comments v-if="entry.item.type === 'assistant_message'" class="theme-secondary-text" :text="entry.item.text" :is-dark="isDark" :streaming="running" :workspace-cwd="workspaceCwd" :task-id="taskId" @rendered="emit('rendered')" @open-workspace-path="emit('open-workspace-path', $event)" />
           <div v-else-if="entry.item.type === 'reasoning'" class="process-reasoning theme-secondary-text whitespace-pre-wrap leading-5">{{ entry.item.text }}</div>
@@ -212,8 +212,8 @@ onBeforeUnmount(() => clearInterval(clockTimer))
         <PhRobot class="mt-1 h-4 w-4 shrink-0" />
         <div class="min-w-0 flex-1">
           <TimelineMarkdown review-comments :text="entry.item.text" :is-dark="isDark" :streaming="running" :workspace-cwd="workspaceCwd" :task-id="taskId" @rendered="emit('rendered')" @open-workspace-path="emit('open-workspace-path', $event)" />
-          <section v-if="!running && entry === lastAssistantOutputEntry && changedFiles.length" class="turn-file-changes mt-3 overflow-hidden rounded-sm border">
-            <div class="theme-muted-text border-b px-3 py-2 text-xs">已编辑 {{ changedFiles.length }} 个文件</div>
+          <section v-if="!running && entry === lastAssistantOutputEntry && changedFiles.length" class="turn-file-changes mt-3 overflow-hidden rounded-md border">
+            <div class="theme-muted-text border-b border-[var(--theme-borderMuted)] px-3 py-2 text-xs">已编辑 {{ changedFiles.length }} 个文件</div>
             <button v-for="file in visibleChangedFiles" :key="file.path" type="button" class="theme-secondary-text flex w-full items-center gap-2 border-0 bg-transparent px-3 py-2 text-left font-mono text-[11px] hover:bg-[var(--theme-appPanelHover)]" :title="file.path" @click="emit('open-workspace-path', file)">
               <span class="min-w-0 flex-1 truncate">{{ file.path }}</span>
               <template v-if="file.hasCounts">
@@ -238,6 +238,7 @@ onBeforeUnmount(() => clearInterval(clockTimer))
 </template>
 
 <style scoped>
+.process-content { border-left: 1px solid var(--theme-borderMuted); }
 .process-reasoning { min-width: 0; overflow-wrap: anywhere; }
 .turn-file-changes { border-color: var(--theme-borderDefault); }
 .process-toggle { border: 0; background: transparent; }

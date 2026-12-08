@@ -33,6 +33,12 @@ export default {
         serif: ["var(--theme-fontSerif)"],
         mono: ["var(--theme-fontMono)"],
       },
+      borderRadius: {
+        DEFAULT: 'var(--theme-controlRadius)',
+        sm: 'var(--theme-controlRadius)',
+        md: 'var(--theme-cardRadius)',
+        lg: 'var(--theme-layoutRadius)',
+      },
       boxShadow: {
         panel: '0 1px 0 rgba(28, 25, 23, 0.12)',
       },

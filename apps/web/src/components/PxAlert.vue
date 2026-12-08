@@ -19,6 +19,6 @@ const icon = computed(() => ({ error: PhWarningCircle, warning: PhWarning, info:
       <div v-if="props.title" class="font-medium">{{ props.title }}</div>
       <div :class="props.title ? 'mt-0.5' : ''"><slot /></div>
     </div>
-    <PxIconButton v-if="props.dismissible" class="px-alert-dismiss h-6 w-6" label="关闭提示" @click="emit('dismiss')"><PhX class="h-3.5 w-3.5" /></PxIconButton>
+    <PxIconButton v-if="props.dismissible" class="px-alert-dismiss h-11 w-11 sm:h-6 sm:w-6" label="关闭提示" @click="emit('dismiss')"><PhX class="h-3.5 w-3.5" /></PxIconButton>
   </div>
 </template>

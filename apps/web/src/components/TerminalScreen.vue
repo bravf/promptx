@@ -52,6 +52,7 @@ async function poll() {
   try {
     const state = await request(`${base}?cursor=${cursor}`, { signal: controller.signal })
     if (disposed) return
+    error.value = ''
     if (state.reset) { terminal.reset(); terminal.writeln('[较早的终端输出已截断]') }
     if (state.data) await new Promise(resolve => terminal.write(state.data, resolve))
     if (disposed) return
@@ -90,6 +91,12 @@ function flushInput() {
     try { await request(`${base}/input`, { method: 'POST', body: JSON.stringify({ id: crypto.randomUUID(), data }) }); delay = 100; schedule(0) }
     finally { inputPending-- }
   })
+}
+function retryConnection() {
+  error.value = ''
+  delay = 100
+  running = true
+  schedule(0)
 }
 function visibility() {
   clearTimeout(timer)
@@ -141,7 +148,10 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="terminal-screen flex min-h-0 flex-1 flex-col">
-    <p v-if="error" class="theme-status-danger shrink-0 px-2 py-1 text-xs" role="alert">{{ error }}</p>
+    <div v-if="error" class="terminal-error theme-status-danger flex shrink-0 items-center gap-2 px-3 py-1.5 text-xs" role="alert">
+      <span class="min-w-0 flex-1">{{ error }}</span>
+      <button type="button" class="tool-button min-h-11 shrink-0 rounded-sm px-2 text-xs sm:min-h-0 sm:py-0.5" @click="retryConnection">重试连接</button>
+    </div>
     <div class="terminal-shortcuts shrink-0 items-center gap-1 px-2 pb-1" role="group" aria-label="终端快捷键">
       <button v-for="key in shortcutKeys" :key="key.label" type="button" class="tool-button min-w-0 flex-1 rounded-sm px-1 text-xs" :aria-label="key.title" :title="key.title" @pointerdown.prevent @mousedown.prevent @click="sendShortcut(key)">{{ key.label }}</button>
     </div>
@@ -151,8 +161,9 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .terminal-shortcuts { display: none; }
-.terminal-shortcuts button { min-height: 36px; touch-action: manipulation; }
+.terminal-shortcuts button { min-height: 44px; touch-action: manipulation; }
 @media (max-width: 720px), (pointer: coarse) {
   .terminal-shortcuts { display: flex; }
 }
+.terminal-error { border-bottom: 1px solid color-mix(in srgb, var(--theme-danger) 35%, transparent); }
 </style>

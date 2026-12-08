@@ -32,7 +32,7 @@ onBeforeUnmount(() => { version++; clearTimeout(timer) })
 <template>
   <div class="tool-content min-w-0" :class="{ 'tool-content-wrap': wrap }" @click.capture="$event.target.closest('button') && pauseTimelineFollow()">
     <div v-if="isCode" class="mb-1 flex justify-end">
-      <button type="button" class="theme-muted-text border-0 bg-transparent text-[10px]" :aria-pressed="wrapCode" @click="wrapCode = !wrapCode">自动换行</button>
+      <button type="button" class="tool-content-action theme-muted-text border-0 bg-transparent text-[10px]" :aria-pressed="wrapCode" @click="wrapCode = !wrapCode">自动换行</button>
     </div>
     <div v-if="rendered?.rows" class="tool-output tool-diff" role="region" aria-label="本次修改 Diff" tabindex="0">
       <div class="tool-diff-lines">
@@ -45,8 +45,8 @@ onBeforeUnmount(() => { version++; clearTimeout(timer) })
     <pre v-else-if="rendered" class="tool-output" tabindex="0" v-html="rendered.html" />
     <pre v-else class="tool-output" tabindex="0">{{ preview.text }}</pre>
     <div v-if="preview.hidden || pages > 1" class="mt-2 flex flex-wrap gap-3">
-      <button v-if="preview.hidden" type="button" class="theme-muted-text border-0 bg-transparent text-[11px] underline" @click="pages++; emit('rendered')">展开更多已加载内容</button>
-      <button v-if="pages > 1" type="button" class="theme-muted-text border-0 bg-transparent text-[11px] underline" @click="pages = 1; emit('rendered')">收起内容</button>
+      <button v-if="preview.hidden" type="button" class="tool-content-action theme-muted-text border-0 bg-transparent text-[11px] underline" @click="pages++; emit('rendered')">展开更多已加载内容</button>
+      <button v-if="pages > 1" type="button" class="tool-content-action theme-muted-text border-0 bg-transparent text-[11px] underline" @click="pages = 1; emit('rendered')">收起内容</button>
     </div>
     <div v-if="rendered?.limited" class="theme-muted-text mt-1 text-[10px]">内容较长，已简化着色以保持流畅。</div>
   </div>
@@ -68,4 +68,8 @@ onBeforeUnmount(() => { version++; clearTimeout(timer) })
 .tool-diff-delete :deep(mark) { color: inherit; background: color-mix(in srgb, var(--theme-danger) 24%, transparent); }
 :deep(.tool-line-number) { color: var(--theme-textMuted); }
 pre :deep(mark) { color: var(--theme-accentText); background: var(--theme-accentSoft); }
+@media (max-width: 640px) {
+  .tool-content-action { min-height: 2.75rem; padding-inline: 0.5rem; }
+  .tool-diff-fold { min-height: 2.75rem; }
+}
 </style>

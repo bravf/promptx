@@ -27,7 +27,7 @@ watch(running, (count, previous) => { if (count > 0 && !previous) expanded.value
 </script>
 
 <template>
-  <section v-if="tasks.length" class="timeline-subagents mb-5 ml-7 min-w-0 rounded-sm border border-dashed px-3 py-2 text-xs" aria-label="子任务与结果">
+  <section v-if="tasks.length" class="timeline-subagents mb-5 ml-7 min-w-0 rounded-md border border-dashed px-3 py-2 text-xs" aria-label="子任务与结果">
     <button type="button" class="flex w-full min-w-0 items-center gap-2 text-left" :aria-expanded="expanded" @click="pauseTimelineFollow(); expanded = !expanded; emit('rendered')">
       <PhCaretRight class="theme-muted-text h-3.5 w-3.5 shrink-0" :class="{ 'rotate-90': expanded }" />
       <span class="font-medium">{{ title }}</span>

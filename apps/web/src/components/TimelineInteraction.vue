@@ -45,7 +45,7 @@ async function submit(input) {
 </script>
 
 <template>
-  <section v-if="pending" class="interaction-card panel mb-5 min-w-0 rounded-lg border p-4" :data-request-id="request.id" aria-label="等待你回答">
+  <section v-if="pending" class="interaction-card panel mb-5 min-w-0 rounded-md border p-4" :data-request-id="request.id" aria-label="等待你回答">
     <header class="mb-3 flex items-center gap-2 text-sm font-bold"><PhSealQuestion class="h-4 w-4 shrink-0" /><span>{{ request.title }}</span><span class="theme-muted-text ml-auto text-xs font-normal">等待你回答</span></header>
     <TimelineMarkdown v-if="request.description" :text="request.description" :is-dark="isDark" :task-id="taskId" />
     <p v-if="request.delivery === 'async'" class="theme-muted-text mb-3 text-xs">Agent 发出了异步问题，提交回答后会继续会话。</p>
@@ -63,7 +63,7 @@ async function submit(input) {
         </label>
       </div>
     </fieldset>
-    <p v-if="error" class="mb-3 text-xs text-[var(--theme-dangerText)]" role="alert">{{ error }}</p>
+    <p v-if="error" class="theme-status-danger mb-3 rounded-sm px-3 py-2 text-xs leading-5" role="alert">{{ error }}</p>
     <p v-if="!ready" class="theme-muted-text mb-3 text-xs">正在确认问题状态…</p>
     <footer class="mt-3 flex flex-wrap gap-2">
       <PxButton v-if="request.kind === 'question'" variant="primary" size="sm" :disabled="!ready || !allAnswered" :loading="busy" @click="submit({ decision: 'answer', answers })">提交回答</PxButton>

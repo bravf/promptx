@@ -360,7 +360,7 @@ defineExpose({ restoreDraft })
         </div>
         <PxIconButton
           v-if="hasComposerContent"
-          class="composer-send-button h-8 w-8"
+          class="composer-send-button h-9 w-9"
           :label="blockedReason || '发送'"
           :disabled="sendDisabled"
           @click="submit"
@@ -381,7 +381,7 @@ defineExpose({ restoreDraft })
   </div>
 
   <div v-if="preview" class="modal-backdrop fixed inset-0 z-[60] flex items-center justify-center p-6" @click.self="preview = null">
-    <PxIconButton variant="secondary" class="image-preview-overlay__button absolute right-4 top-4 h-9 w-9" label="关闭预览" @click="preview = null"><PhX class="h-4 w-4" /></PxIconButton>
+    <PxIconButton variant="secondary" class="image-preview-overlay__button absolute right-2 top-2 h-11 w-11 sm:right-4 sm:top-4 sm:h-9 sm:w-9" label="关闭预览" @click="preview = null"><PhX class="h-4 w-4" /></PxIconButton>
     <img :src="preview.objectUrl" :alt="preview.file.name" class="max-h-full max-w-full object-contain" />
   </div>
 </template>
@@ -399,9 +399,9 @@ defineExpose({ restoreDraft })
 .composer-control-button { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; border-radius: 9999px; color: var(--theme-textMuted); transition: background-color 120ms ease, color 120ms ease; }
 .composer-control-button:hover:not(:disabled), .composer-select-wrap:hover, .effort-control:hover { background: var(--theme-appPanelMuted); }
 .composer-control-button:disabled { cursor: not-allowed; opacity: 0.5; }
-.composer-send-button { border: 0; border-radius: 0; background: transparent; color: var(--theme-accentText); }
-.composer-send-button:hover:not(:disabled) { background: transparent; color: var(--theme-textPrimary); }
-.composer-send-button:disabled { border: 0; background: transparent; color: var(--theme-textMuted); }
+.composer-send-button { border: 1px solid var(--theme-primaryBorder); border-radius: 9999px; background: var(--theme-primaryBg); color: var(--theme-primaryText); }
+.composer-send-button:hover:not(:disabled) { border-color: var(--theme-primaryBorder); background: var(--theme-primaryHover); color: var(--theme-primaryText); }
+.composer-send-button:disabled { border-color: color-mix(in srgb, var(--theme-primaryBorder) 42%, var(--theme-borderDefault)); background: color-mix(in srgb, var(--theme-primaryBg) 18%, var(--theme-appPanel)); color: var(--theme-textMuted); }
 .composer-select-wrap :deep(.px-select-trigger) { min-height: 1.75rem; border-color: transparent; background: transparent; color: var(--theme-textMuted); }
 .composer-select-wrap :deep(.px-select-trigger:hover:not(:disabled)), .composer-select-wrap :deep(.px-select-trigger:focus-visible) { border-color: transparent; background: transparent; }
 .effort-select :deep(.px-select-trigger) { padding-left: 2rem; }
@@ -431,5 +431,11 @@ defineExpose({ restoreDraft })
 @media (max-width: 720px) {
   /* iPhone 对小于 16px 的输入框自动放大页面。 */
   .composer-input { font-size: 16px; }
+  .composer-toolbar { min-height: 52px; padding-inline: 0.5rem; }
+  .composer-control-button,
+  .composer-actions :deep(.px-icon-button) { width: 44px; height: 44px; }
+  .composer-select-wrap :deep(.px-select-trigger) { min-height: 44px; }
+  .context-usage { width: 32px; height: 32px; }
+  .composer-actions { gap: 0.25rem; }
 }
 </style>

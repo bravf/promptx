@@ -14,11 +14,26 @@ const previewError = ref(false)
 const { zoom, offset, resetTransform, handleWheel, startPointer, movePointer, endPointer } = useImageZoom(previewElement, previewLoading, previewError)
 let previousFocus = null
 function closePreview() { emit('close') }
+function trapFocus(event) {
+  if (event.key !== 'Tab') return
+  const elements = [...(previewElement.value?.querySelectorAll('button:not(:disabled)') || [])]
+  const index = elements.indexOf(document.activeElement)
+  if (event.shiftKey && index <= 0) {
+    event.preventDefault()
+    elements.at(-1)?.focus()
+  } else if (!event.shiftKey && index === elements.length - 1) {
+    event.preventDefault()
+    elements[0]?.focus()
+  }
+}
 function handleKey(event) {
-  if (event.key !== 'Escape') return
-  event.preventDefault()
-  event.stopImmediatePropagation()
-  closePreview()
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    closePreview()
+    return
+  }
+  trapFocus(event)
 }
 function restoreFocus() {
   if (timelineVisible.value && previousFocus?.isConnected) previousFocus.focus()
@@ -47,8 +62,8 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body">
-  <div v-if="src" ref="previewElement" role="dialog" aria-modal="true" aria-label="图片预览" tabindex="-1" class="modal-backdrop fixed inset-0 z-[60] flex items-center justify-center overflow-hidden p-6" @wheel.prevent="handleWheel" @click.self="closePreview">
-    <PxIconButton variant="secondary" class="image-preview-overlay__button absolute right-4 top-4 z-10 h-9 w-9" label="关闭预览" @click="closePreview"><PhX class="h-4 w-4" /></PxIconButton>
+  <div v-if="src" ref="previewElement" role="dialog" aria-modal="true" aria-label="图片预览" tabindex="-1" class="modal-backdrop fixed inset-0 z-[60] flex items-center justify-center overflow-hidden p-4 sm:p-6" @wheel.prevent="handleWheel" @click.self="closePreview">
+    <PxIconButton variant="secondary" class="image-preview-overlay__button absolute right-2 top-2 z-10 h-11 w-11 sm:right-4 sm:top-4 sm:h-9 sm:w-9" label="关闭预览" @click="closePreview"><PhX class="h-4 w-4" /></PxIconButton>
     <MediaPreviewPlaceholder v-if="previewLoading || previewError" :error="previewError ? '图片加载失败，请关闭后重试' : ''" />
     <img
       v-if="src"

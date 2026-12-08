@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { PhChartBar, PhArrowsLeftRight } from '@phosphor-icons/vue'
+import { PhChartBar, PhArrowsLeftRight, PhCircleNotch } from '@phosphor-icons/vue'
 import { v2Api } from '../lib/v2Api.js'
 import { createTaskEventSource } from '../lib/taskEventSource.js'
 import PxDialog from './PxDialog.vue'
@@ -93,14 +93,14 @@ onBeforeUnmount(() => { version++; stream?.close() })
   </div>
   <PxDialog :open="Boolean(dialog)" panel-class="w-full max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] sm:max-w-2xl" header-class="shrink-0 px-4 py-4 sm:px-5" body-class="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5" :close-disabled="submitting" @close="close">
     <template #title>{{ dialog === 'usage' ? '用量与额度' : '切换 Agent' }}</template>
-    <p v-if="error" class="theme-muted-text mb-3 text-sm" role="alert">{{ error }}</p>
-    <p v-if="loading && !usage" class="theme-muted-text text-sm" role="status">正在读取…</p>
+    <p v-if="error" class="theme-status-danger mb-3 rounded-sm px-3 py-2 text-xs leading-5" role="alert">{{ error }}</p>
+    <p v-if="loading && !usage" class="theme-muted-text flex items-center gap-2 py-6 text-sm" role="status"><PhCircleNotch class="h-4 w-4 animate-spin" aria-hidden="true" />正在读取数据…</p>
     <template v-if="dialog === 'usage'">
       <div class="mb-3 flex items-center justify-between gap-2"><span class="theme-muted-text text-xs">{{ usage?.providerId || providerId }} · 当前会话</span><PxButton size="sm" :loading="loading" @click="loadUsage({ forceRefresh: true })">刷新</PxButton></div>
       <template v-if="usage">
         <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          <div v-for="(label, key) in metricLabels" :key="key" class="metric rounded-sm border p-3"><p class="theme-muted-text text-xs">{{ label }}</p><p class="mt-1 text-base font-semibold">{{ format(usage.totals[key], key) }}</p><p v-if="usage.coverage && usage.coverage[key] > 0 && usage.coverage[key] < usage.turnCount" class="theme-muted-text mt-1 text-[10px]">已上报小计 · {{ usage.coverage[key] }}/{{ usage.turnCount }} 轮</p></div>
-          <div class="metric rounded-sm border p-3"><p class="theme-muted-text text-xs">上下文占用</p><p class="mt-1 text-base font-semibold">{{ usage.context ? `${Math.round(usage.context.percentage)}%` : '未提供' }}</p></div>
+          <div v-for="(label, key) in metricLabels" :key="key" class="metric rounded-md border p-3"><p class="theme-muted-text text-xs">{{ label }}</p><p class="mt-1 text-base font-semibold">{{ format(usage.totals[key], key) }}</p><p v-if="usage.coverage && usage.coverage[key] > 0 && usage.coverage[key] < usage.turnCount" class="theme-muted-text mt-1 text-[10px]">已上报小计 · {{ usage.coverage[key] }}/{{ usage.turnCount }} 轮</p></div>
+          <div class="metric rounded-md border p-3"><p class="theme-muted-text text-xs">上下文占用</p><p class="mt-1 text-base font-semibold">{{ usage.context ? `${Math.round(usage.context.percentage)}%` : '未提供' }}</p></div>
         </div>
         <p class="theme-muted-text mt-2 text-xs">共 {{ usage.turnCount }} 轮，{{ usage.reportedTurns }} 轮上报用量。统计仅覆盖已上报数据；缓存口径由 Provider 决定，费用不等同订阅账单。</p>
         <div class="mt-5 flex items-center justify-between gap-2"><h3 class="text-sm font-semibold">账户额度</h3><span class="theme-muted-text text-[11px]">缓存 60 秒</span></div>
@@ -117,6 +117,7 @@ onBeforeUnmount(() => { version++; stream?.close() })
           <div class="mt-2 overflow-x-auto"><table class="w-full text-left"><thead><tr><th class="p-2">时间</th><th class="p-2">耗时</th><th class="p-2">输入</th><th class="p-2">输出</th><th class="p-2">费用</th></tr></thead><tbody><tr v-for="turn in usage.turns" :key="turn.id"><td class="whitespace-nowrap p-2">{{ time(turn.createdAt) }}</td><td class="p-2">{{ turn.durationMs === null ? '—' : `${(turn.durationMs / 1000).toFixed(1)}s` }}</td><td class="p-2">{{ format(turn.inputTokens) }}</td><td class="p-2">{{ format(turn.outputTokens) }}</td><td class="p-2">{{ format(turn.costUsd, 'costUsd') }}</td></tr></tbody></table></div>
         </details>
       </template>
+      <div v-else-if="!loading && !error" class="theme-empty-state rounded-md border border-dashed px-4 py-8 text-center text-xs leading-5" role="status">暂时没有可展示的用量数据，刷新后再试。</div>
     </template>
     <template v-else-if="dialog === 'handoff' && !loading">
       <template v-if="created"><p class="text-sm">已在当前会话切换 Agent。</p></template>

@@ -26,7 +26,7 @@ defineExpose({ focus: () => input.value?.focus() })
       id="workspace-path"
       ref="input"
       :value="props.modelValue"
-      class="tool-input w-full pl-9 pr-16 font-mono"
+      class="tool-input min-h-11 w-full pl-9 pr-16 font-mono"
       placeholder="搜索目录名称或输入绝对路径"
       autocomplete="off"
       role="combobox"
@@ -39,7 +39,7 @@ defineExpose({ focus: () => input.value?.focus() })
     />
     <PhCircleNotch v-if="props.loading && !props.picking" class="theme-muted-text pointer-events-none absolute right-11 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin" />
     <PxIconButton
-      class="directory-picker-button absolute right-1 top-1/2 h-8 w-8 -translate-y-1/2"
+      class="directory-picker-button absolute right-1 top-1/2 h-11 w-11 -translate-y-1/2"
       label="选择目录"
       :loading="props.picking"
       :disabled="props.disabled"
@@ -47,7 +47,7 @@ defineExpose({ focus: () => input.value?.focus() })
     >
       <PhFolderOpen class="h-4 w-4" />
     </PxIconButton>
-    <div v-if="props.open" id="directory-suggestions" class="directory-suggestions theme-popover overflow-y-auto rounded-sm border shadow-sm" role="listbox">
+    <div v-if="props.open" id="directory-suggestions" class="directory-suggestions theme-popover overflow-y-auto rounded-lg border shadow-sm" role="listbox">
       <button
         v-for="(directory, index) in props.suggestions"
         :id="`directory-suggestion-${index}`"

@@ -25,7 +25,7 @@ function handleThemeSelect(themeId) {
     <div>
       <div class="flex items-center justify-between gap-3">
         <div class="theme-heading text-sm font-medium">界面主题</div>
-        <div class="theme-toggle-current theme-badge-muted theme-muted-text rounded-sm border border-dashed px-2 py-1 text-[11px]">
+        <div class="theme-toggle-current theme-badge-muted theme-muted-text rounded px-2 py-1 text-[11px]">
           当前：{{ currentTheme.shortName }}
         </div>
       </div>
@@ -39,7 +39,7 @@ function handleThemeSelect(themeId) {
           v-for="theme in group.items"
           :key="theme.id"
           type="button"
-          class="theme-option theme-toggle-card flex w-full items-start gap-3 rounded-sm border px-3 py-3 text-left"
+          class="theme-option theme-toggle-card flex w-full items-start gap-3 rounded-md border px-3 py-3 text-left"
           :class="theme.id === currentTheme.id ? 'theme-option-active' : 'theme-option-idle'"
           @click="handleThemeSelect(theme.id)"
         >

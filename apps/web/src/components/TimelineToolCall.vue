@@ -148,16 +148,16 @@ onBeforeUnmount(() => { stop(); document.removeEventListener('visibilitychange',
       <div class="theme-muted-text text-[10px]">{{ item.name }}</div>
       <div v-if="directory" class="tool-directory theme-muted-text flex min-w-0 items-center gap-2 text-[11px]">
         <span class="shrink-0">目录</span><code class="min-w-0 flex-1 truncate" :title="directory.text">{{ directory.text }}</code>
-        <button type="button" class="shrink-0 border-0 bg-transparent" @click="copy(directory)">{{ copied === 'cwd' ? '已复制' : '复制' }}</button>
+        <button type="button" class="tool-detail-action shrink-0 border-0 bg-transparent" @click="copy(directory)">{{ copied === 'cwd' ? '已复制' : '复制' }}</button>
       </div>
       <section v-for="section in bodySections" :key="section.id" class="min-w-0">
         <div class="mb-1 flex items-center justify-between gap-2">
           <span class="theme-secondary-text font-medium">{{ section.title }}</span>
-          <button type="button" class="theme-muted-text border-0 bg-transparent text-[10px]" @click="copy(section)">{{ copied === section.id ? '已复制' : section.hasMore ? '复制已加载内容' : '复制' }}</button>
+          <button type="button" class="tool-detail-action theme-muted-text border-0 bg-transparent text-[10px]" @click="copy(section)">{{ copied === section.id ? '已复制' : section.hasMore ? '复制已加载内容' : '复制' }}</button>
         </div>
         <ToolDetailContent v-if="section.text" :section="section" :active="canLoad" :class="{ 'theme-danger-text': section.id === 'error' }" @rendered="emit('rendered')" />
         <div v-else class="theme-muted-text">{{ active && section.id === 'output' ? '等待输出' : '（空）' }}</div>
-        <button v-if="section.hasMore" type="button" class="tool-button mt-2 px-2 py-1 text-[11px]" :disabled="loading" @click="pauseTimelineFollow(); load(section)">加载更多</button>
+        <button v-if="section.hasMore" type="button" class="tool-detail-action tool-button mt-2 px-2 py-1 text-[11px]" :disabled="loading" @click="pauseTimelineFollow(); load(section)">加载更多</button>
       </section>
       <div v-if="data?.resultState === 'missing' && !hasModification" class="theme-muted-text">{{ active ? '等待输出' : '记录未提供执行结果' }}</div>
       <div v-else-if="data?.resultState === 'empty' && item.status === 'completed' && !hasModification" class="theme-muted-text">执行完成，无输出</div>
@@ -166,7 +166,7 @@ onBeforeUnmount(() => { stop(); document.removeEventListener('visibilitychange',
         <span v-if="elapsed">耗时 {{ elapsed }}</span>
       </div>
       <div v-if="loading" class="theme-muted-text flex items-center gap-1"><PhCircleNotch class="h-3 w-3 animate-spin" />加载中</div>
-      <div v-if="error" class="theme-danger-text">{{ error }} <button type="button" class="underline" @click="load()">重新加载</button></div>
+      <div v-if="error" class="theme-danger-text">{{ error }} <button type="button" class="tool-detail-action underline" @click="load()">重新加载</button></div>
     </div>
   </div>
 </template>
@@ -179,4 +179,8 @@ onBeforeUnmount(() => { stop(); document.removeEventListener('visibilitychange',
 .tool-result-meta { border-color: var(--theme-borderMuted); }
 .workspace-path-link { color: var(--theme-accentText); }
 .workspace-path-link:hover { text-decoration: underline; }
+@media (max-width: 640px) {
+  .tool-detail-action { min-height: 2.75rem; padding-inline: 0.5rem; }
+  .workspace-path-link { min-height: 2.75rem; padding-inline: 0.5rem; }
+}
 </style>
