@@ -129,6 +129,14 @@ function createMarkdownRenderer(options = {}) {
     typographer: false,
   })
 
+  // linkify-it treats CJK punctuation as part of a URL. Replace punctuation
+  // only in its matching input so the original text and character offsets stay intact.
+  const linkifyInput = text => String(text).replace(/[，。；：！？、（）［］｛｝《》〈〉「」『』【】〔〕“”‘’…—–·]/g, ' ')
+  const matchLinks = instance.linkify.match.bind(instance.linkify)
+  const matchLinkAtStart = instance.linkify.matchAtStart.bind(instance.linkify)
+  instance.linkify.match = text => matchLinks(linkifyInput(text))
+  instance.linkify.matchAtStart = text => matchLinkAtStart(linkifyInput(text))
+
   // 无协议的域名形态也可能是项目文件（如 AGENTS.md、index.html）。
   instance.linkify.set({ fuzzyLink: false })
 

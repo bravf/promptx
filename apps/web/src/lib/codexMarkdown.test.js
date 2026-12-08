@@ -193,6 +193,16 @@ test('文件名不自动变成网址，显式网址和文件链接保持可点�
   }
 })
 
+test('自动链接在中文标点后正确结束', async () => {
+  const input = '本地应用运行在 http://127.0.0.1:8787/，PromptX 服务名为“YY Agent 本地应用”。'
+  for (const render of [renderCodexMarkdown, renderPlainCodexMarkdown]) {
+    const html = await render(input)
+
+    assert.match(html, /<a href="http:\/\/127\.0\.0\.1:8787\/"[^>]*>http:\/\/127\.0\.0\.1:8787\/<\/a>，PromptX/)
+    assert.doesNotMatch(html, /href="http:\/\/127\.0\.0\.1:8787\/%EF%BC%8CPromptX/)
+  }
+})
+
 test('视频链接标记播放目标，普通文件与外链保持原行为', async () => {
   for (const render of [renderCodexMarkdown, renderPlainCodexMarkdown]) {
     const html = await render('[仓鼠](/code/demo/output/仓鼠.mp4) [代码](src/a.js) [外链](https://example.com/a.mp4)', { workspaceCwd: '/code/demo' })

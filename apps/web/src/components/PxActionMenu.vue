@@ -54,7 +54,7 @@ const emit = defineEmits(['select'])
   </div>
 </template>
 
-<style scoped>
+<style>
 .action-menu { border-color: var(--theme-borderDefault); background: var(--theme-appPanelStrong); color: var(--theme-textPrimary); box-shadow: var(--theme-shadowPopover); }
 .action-menu-separator { border-color: var(--theme-borderMuted); }
 .action-menu-item[data-highlighted] { background: var(--theme-appPanelActive); }

@@ -687,7 +687,7 @@ onBeforeUnmount(() => {
         <div class="min-h-0 overflow-y-auto px-4 pt-4 sm:pt-5">
           <PxField label="任务标题（可选）" for-id="task-title"><input id="task-title" v-model="taskTitle" class="tool-input min-h-11" placeholder="任务标题" :disabled="creating" /></PxField>
           <PxField class="mt-4" label="目录" for-id="workspace-path" :error="directorySearchError">
-            <DirectorySearchInput ref="projectPathInput" v-model="projectPath" :loading="directorySearchLoading" :open="directorySuggestionsOpen" :suggestions="directorySuggestions" :error="directorySearchError" :selected-index="selectedDirectoryIndex" :disabled="creating || directoryPicking" :picking="directoryPicking" @input="scheduleDirectorySearch" @keydown="handleDirectoryKeydown" @mouseenter="selectedDirectoryIndex = $event" @select="selectDirectory" @browse="browseDirectory" />
+            <DirectorySearchInput ref="projectPathInput" v-model="projectPath" :loading="directorySearchLoading" :open="directorySuggestionsOpen" :suggestions="directorySuggestions" :error="directorySearchError" :selected-index="selectedDirectoryIndex" :disabled="creating || directoryPicking" :picking="directoryPicking" @update:open="directorySuggestionsOpen = $event" @input="scheduleDirectorySearch" @keydown="handleDirectoryKeydown" @mouseenter="selectedDirectoryIndex = $event" @select="selectDirectory" @browse="browseDirectory" />
           </PxField>
           <PxAlert v-if="conversationError" class="mt-3 shrink-0">{{ conversationError }}</PxAlert>
           <div class="shrink-0">
@@ -797,6 +797,7 @@ onBeforeUnmount(() => {
 .conversation-radio-option { border-radius: var(--theme-controlRadius); border-color: var(--theme-inputBorder); background: var(--theme-inputBg); color: var(--theme-textMuted); }
 .conversation-radio:hover .conversation-radio-option { background: var(--theme-appPanelHover); }
 .conversation-radio input:checked + .conversation-radio-option { border-radius: var(--theme-controlRadius); border-color: var(--theme-primaryBorder); background: var(--theme-primaryBg); color: var(--theme-primaryText); }
+.conversation-radio input:checked + .conversation-radio-option :deep(.agent-provider-icon) { color: var(--theme-primaryText); }
 .conversation-radio input:focus-visible + .conversation-radio-option { outline: 2px solid var(--theme-focusRing); outline-offset: 2px; }
 .conversation-radio input:disabled + .conversation-radio-option { opacity: 0.5; cursor: not-allowed; }
 .conversation-radio-option { transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease; }
