@@ -3,7 +3,7 @@ import { reactive, computed, defineAsyncComponent, inject, nextTick, onActivated
 import { supportsWorktreeFork } from '@promptx/protocol'
 import PxDialog from './PxDialog.vue'
 import { projectTimelineRows } from '@promptx/protocol/timeline-projection'
-import { PhFolderOpen, PhArrowDown, PhArrowLeft, PhRobot, PhWarningCircle, PhColumns, PhGitDiff, PhFiles, PhGitBranch, PhInfo, PhCircleNotch, PhTerminalWindow, PhX } from '@phosphor-icons/vue'
+import { PhFolderOpen, PhArrowDown, PhArrowLeft, PhRobot, PhWarningCircle, PhColumns, PhGitDiff, PhFiles, PhGitBranch, PhInfo, PhCircleNotch, PhTerminalWindow, PhChartBar, PhArrowsLeftRight, PhX } from '@phosphor-icons/vue'
 import { v2Api } from '../lib/v2Api.js'
 import { createTaskEventSource } from '../lib/taskEventSource.js'
 import { isTimelineAtBottom } from '../lib/timelineViewport.js'
@@ -12,6 +12,7 @@ import { useTheme } from '../composables/useTheme.js'
 import { useLayoutPreferences } from '../composables/useLayoutPreferences.js'
 import AgentComposer from './AgentComposer.vue'
 import SessionActions from './SessionActions.vue'
+import PxActionMenu from './PxActionMenu.vue'
 import MessageQueuePanel from './MessageQueuePanel.vue'
 const TaskTerminal = defineAsyncComponent(() => import('./TaskTerminal.vue'))
 import PxButton from './PxButton.vue'
@@ -47,6 +48,7 @@ const pendingSubmissions = new Map()
 const forkRequests = new Map()
 const forkSelection = ref(null)
 const composer = ref(null)
+const mobileSessionActions = ref(null)
 const forkingSeq = ref(0)
 const openForkSession = inject('openForkSession', null)
 const toolExpansion = reactive(new Map())
@@ -124,6 +126,19 @@ const activity = computed(() => sessionActivity(props.task))
 const isRunning = computed(() => props.task?.lifecycle === 'running')
 const backgroundGroups = computed(() => groupBackgroundTasks(props.task?.backgroundTasks))
 const stoppingTasks = ref(false)
+const mobileActionItems = computed(() => [
+  { id: 'usage', label: '用量与额度', icon: PhChartBar },
+  { id: 'handoff', label: '切换 Agent', icon: PhArrowsLeftRight, disabled: activity.value.busy || sending.value || stoppingTasks.value },
+  { id: 'diff', label: '查看 Diff', icon: PhGitDiff },
+  { id: 'details', label: '任务详情', icon: PhInfo },
+])
+
+function handleMobileAction(id) {
+  if (id === 'usage') mobileSessionActions.value?.openUsage()
+  else if (id === 'handoff') mobileSessionActions.value?.openHandoff()
+  else if (id === 'diff') toggleDrawer('diff')
+  else if (id === 'details') toggleDrawer('task-details')
+}
 const entries = computed(() => groupTimelineTurns(projectTimelineRows(rows.value)))
 const turnTimings = computed(() => createTurnTimingMap(rows.value, turns.value))
 const latestTurnId = computed(() => rows.value.findLast((row) => row.turnId)?.turnId || '')
@@ -855,8 +870,8 @@ onBeforeUnmount(() => {
     :class="{ 'is-focused': focused, 'is-split': splitEnabled }"
     @pointerdown.capture="emit('focus')"
   >
-    <header class="timeline-header flex h-14 shrink-0 items-center gap-2 border-b px-3">
-      <PxIconButton v-if="mobile" class="h-11 w-11" label="返回项目列表" @click="emit('back')"><PhArrowLeft class="h-4 w-4" /></PxIconButton>
+    <header class="timeline-header flex h-14 shrink-0 items-center gap-2 border-b px-3 max-[720px]:gap-1 max-[720px]:px-2">
+      <PxIconButton v-if="mobile" class="h-9 w-9 shrink-0" label="返回项目列表" @click="emit('back')"><PhArrowLeft class="h-4 w-4" /></PxIconButton>
       <div v-if="task" class="pane-heading min-w-0 flex-1" :title="currentBranch ? `${task.title} · ${projectDirectoryName} · ${currentBranch}` : task.title">
         <span class="pane-title block truncate text-xs font-semibold">{{ task.title }}</span>
         <span class="theme-muted-text flex min-w-0 items-center gap-1 text-[11px]">
@@ -868,14 +883,18 @@ onBeforeUnmount(() => {
         </span>
       </div>
       <div v-else class="theme-muted-text min-w-0 flex-1 truncate text-xs">选择会话</div>
-      <div class="ml-auto flex shrink-0 items-center gap-1">
-        <SessionActions v-if="task" :key="`actions:${task.id}`" :task-id="task.id" :provider-id="task.providerId || task.agent?.providerId || ''" :busy="activity.busy || sending || stoppingTasks" :visible="paneVisible" @changed="emit('changed')" />
+      <div class="ml-auto flex shrink-0 items-center gap-1 max-[720px]:gap-0">
+        <SessionActions v-if="mobile && task" ref="mobileSessionActions" :key="`actions:${task.id}`" :task-id="task.id" :provider-id="task.providerId || task.agent?.providerId || ''" :busy="activity.busy || sending || stoppingTasks" :visible="paneVisible" :show-buttons="false" @changed="emit('changed')" />
+        <SessionActions v-else-if="task" :key="`actions:${task.id}`" :task-id="task.id" :provider-id="task.providerId || task.agent?.providerId || ''" :busy="activity.busy || sending || stoppingTasks" :visible="paneVisible" @changed="emit('changed')" />
         <div v-if="timelineSyncing" class="timeline-sync-status theme-muted-text flex h-8 w-8 items-center justify-center" title="正在同步 Timeline" aria-label="正在同步 Timeline"><PhCircleNotch class="h-3.5 w-3.5 animate-spin" /></div>
         <div v-if="task" :title="activity.label" :aria-label="activity.label" class="status-chip flex items-center gap-1.5 px-1 py-1 text-[10px]"><span class="status-dot h-1.5 w-1.5 rounded-full" :class="activity.running ? 'status-dot-running' : ''" /><span class="status-text">{{ activity.label }}</span></div>
-        <PxIconButton v-if="task" class="drawer-trigger h-8 w-8 max-[720px]:h-11 max-[720px]:w-11" :class="terminalOpen ? 'is-active' : ''" label="终端" :aria-pressed="terminalOpen" @click="tabbed ? emit('open-tab', { type: 'terminal' }) : (terminalOpen = !terminalOpen)"><PhTerminalWindow class="h-4 w-4" /></PxIconButton>
-        <PxIconButton v-if="task" class="drawer-trigger h-8 w-8 max-[720px]:h-11 max-[720px]:w-11" :class="drawerMode === 'files' ? 'is-active' : ''" :label="drawerMode === 'files' ? '关闭文件抽屉' : '浏览文件'" :aria-pressed="drawerMode === 'files'" @click="toggleDrawer('files')"><PhFiles class="h-4 w-4" /></PxIconButton>
-        <PxIconButton v-if="task" class="drawer-trigger h-8 w-8 max-[720px]:h-11 max-[720px]:w-11" :class="drawerMode === 'diff' ? 'is-active' : ''" :label="drawerMode === 'diff' ? '关闭 Diff 抽屉' : '查看 Diff'" :aria-pressed="drawerMode === 'diff'" @click="toggleDrawer('diff')"><PhGitDiff class="h-4 w-4" /></PxIconButton>
-        <PxIconButton v-if="task" class="drawer-trigger h-8 w-8 max-[720px]:h-11 max-[720px]:w-11" :class="drawerMode === 'task-details' ? 'is-active' : ''" label="任务详情" :aria-pressed="drawerMode === 'task-details'" @click="toggleDrawer('task-details')"><PhInfo class="h-4 w-4" /></PxIconButton>
+        <PxIconButton v-if="task" class="drawer-trigger h-8 w-8 max-[720px]:h-9 max-[720px]:w-9" :class="terminalOpen ? 'is-active' : ''" label="终端" :aria-pressed="terminalOpen" @click="tabbed ? emit('open-tab', { type: 'terminal' }) : (terminalOpen = !terminalOpen)"><PhTerminalWindow class="h-4 w-4" /></PxIconButton>
+        <PxIconButton v-if="task" class="drawer-trigger h-8 w-8 max-[720px]:h-9 max-[720px]:w-9" :class="drawerMode === 'files' ? 'is-active' : ''" :label="drawerMode === 'files' ? '关闭文件抽屉' : '浏览文件'" :aria-pressed="drawerMode === 'files'" @click="toggleDrawer('files')"><PhFiles class="h-4 w-4" /></PxIconButton>
+        <PxActionMenu v-if="mobile && task" label="更多会话操作" :items="mobileActionItems" @select="handleMobileAction" />
+        <template v-else>
+          <PxIconButton v-if="task" class="drawer-trigger h-8 w-8 max-[720px]:h-9 max-[720px]:w-9" :class="drawerMode === 'diff' ? 'is-active' : ''" :label="drawerMode === 'diff' ? '关闭 Diff 抽屉' : '查看 Diff'" :aria-pressed="drawerMode === 'diff'" @click="toggleDrawer('diff')"><PhGitDiff class="h-4 w-4" /></PxIconButton>
+          <PxIconButton v-if="task" class="drawer-trigger h-8 w-8 max-[720px]:h-9 max-[720px]:w-9" :class="drawerMode === 'task-details' ? 'is-active' : ''" label="任务详情" :aria-pressed="drawerMode === 'task-details'" @click="toggleDrawer('task-details')"><PhInfo class="h-4 w-4" /></PxIconButton>
+        </template>
         <PxIconButton v-if="!mobile && !tabbed" class="split-trigger h-8 w-8" :label="splitEnabled ? '关闭此窗格' : '拆分 Timeline'" @click="splitEnabled ? emit('close') : emit('split')"><PhX v-if="splitEnabled" class="h-4 w-4" /><PhColumns v-else class="h-4 w-4" /></PxIconButton>
       </div>
     </header>

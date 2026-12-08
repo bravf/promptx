@@ -1,7 +1,7 @@
 <script setup>
 import { codexChangeLineCounts, textReplacementLineCounts } from '@promptx/protocol'
 import { computed, inject, onBeforeUnmount, ref, watch } from 'vue'
-import { PhRobot, PhSmiley, PhCheck, PhCaretRight, PhCircle, PhRecord, PhCircleNotch } from '@phosphor-icons/vue'
+import { PhRobot, PhUser, PhCheck, PhCaretRight, PhCircle, PhRecord, PhCircleNotch } from '@phosphor-icons/vue'
 import { formatElapsedTime, getTurnActivityState, userMessageCopyText } from '../lib/timelinePresentation.js'
 import { isToolExpanded, toolExpansionKey } from '../lib/toolExpansion.js'
 import { useToolPreferences } from '../composables/useToolPreferences.js'
@@ -174,7 +174,7 @@ onBeforeUnmount(() => clearInterval(clockTimer))
           <TimelineUserMessage :content="entry.item.content" :is-dark="isDark" :workspace-cwd="workspaceCwd" :task-id="taskId" @rendered="emit('rendered')" @open-workspace-path="emit('open-workspace-path', $event)" />
           <TimelineMessageMeta :text="userMessageCopyText(entry.item.content)" :timestamp="entry.timestamp" :align="userMessagePosition" />
         </div>
-        <PhSmiley class="user-avatar mt-1 h-[18px] w-[18px] shrink-0" role="img" aria-label="用户头像" />
+        <PhUser class="user-avatar mt-1 h-[18px] w-[18px] shrink-0" role="img" aria-label="用户头像" />
       </div>
     </article>
 

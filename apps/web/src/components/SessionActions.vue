@@ -8,7 +8,7 @@ import PxButton from './PxButton.vue'
 import PxIconButton from './PxIconButton.vue'
 import PxSelect from './PxSelect.vue'
 
-const props = defineProps({ taskId: String, providerId: String, busy: Boolean, visible: Boolean })
+const props = defineProps({ taskId: String, providerId: String, busy: Boolean, visible: Boolean, showButtons: { type: Boolean, default: true } })
 const emit = defineEmits(['changed'])
 const dialog = ref('')
 const loading = ref(false)
@@ -84,10 +84,11 @@ watch(() => [dialog.value, props.visible], ([value, visible]) => {
 })
 function close() { if (!submitting.value) { dialog.value = ''; version++; loading.value = false } }
 onBeforeUnmount(() => { version++; stream?.close() })
+defineExpose({ openUsage: () => { dialog.value = 'usage' }, openHandoff: showHandoff })
 </script>
 
 <template>
-  <div class="flex shrink-0 items-center">
+  <div v-if="showButtons" class="flex shrink-0 items-center">
     <PxIconButton class="h-8 w-8" label="用量与额度" @click="dialog = 'usage'"><PhChartBar class="h-4 w-4" /></PxIconButton>
     <PxIconButton class="h-8 w-8" label="切换 Agent" :disabled="busy" @click="showHandoff"><PhArrowsLeftRight class="h-4 w-4" /></PxIconButton>
   </div>

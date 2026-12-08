@@ -385,9 +385,9 @@ defineExpose({ openPath, refreshGit })
 
 <template>
   <aside class="workspace-inspector relative flex min-h-0 min-w-0 flex-col">
-    <header class="flex h-12 shrink-0 items-center border-b px-3">
-      <div class="flex min-w-0 flex-1 items-center gap-2">
-        <span class="inspector-leading-slot flex h-11 w-11 shrink-0 items-center justify-center">
+    <header class="flex h-12 shrink-0 items-center gap-2 border-b px-3 max-[720px]:gap-1 max-[720px]:px-2">
+      <div class="flex min-w-0 flex-1 items-center gap-2 max-[720px]:gap-1">
+        <span class="inspector-leading-slot flex h-9 w-9 shrink-0 items-center justify-center">
           <PhFiles v-if="mode === 'files'" class="h-4 w-4" />
           <PhGitBranch v-else class="h-4 w-4" />
         </span>
@@ -395,9 +395,9 @@ defineExpose({ openPath, refreshGit })
         <span v-if="mode !== 'files' && gitStatus?.files.length" class="tab-count">{{ gitStatus.files.length }}</span>
       </div>
       <div class="flex shrink-0 items-center gap-1">
-        <PxIconButton v-if="mode === 'files'" class="drawer-action h-11 w-11 shrink-0 sm:h-8 sm:w-8" :class="!showHiddenFiles ? 'is-active' : ''" :label="showHiddenFiles ? '隐藏点文件' : '显示点文件'" :aria-pressed="!showHiddenFiles" @click="showHiddenFiles = !showHiddenFiles"><PhEye v-if="showHiddenFiles" class="h-3.5 w-3.5" /><PhEyeSlash v-else class="h-3.5 w-3.5" /></PxIconButton>
-        <PxIconButton class="h-11 w-11 shrink-0 sm:h-8 sm:w-8" label="刷新" @click="refreshPreview"><PhArrowsClockwise class="h-3.5 w-3.5" :class="(directoryLoading.has('') || gitLoading) ? 'animate-spin' : ''" /></PxIconButton>
-        <PxIconButton v-if="!tabbed" class="h-11 w-11 shrink-0 sm:h-8 sm:w-8" label="关闭抽屉" @click="emit('close')"><PhX class="h-4 w-4" /></PxIconButton>
+        <PxIconButton v-if="mode === 'files'" class="drawer-action h-8 w-8 shrink-0 max-[720px]:h-9 max-[720px]:w-9" :class="!showHiddenFiles ? 'is-active' : ''" :label="showHiddenFiles ? '隐藏点文件' : '显示点文件'" :aria-pressed="!showHiddenFiles" @click="showHiddenFiles = !showHiddenFiles"><PhEye v-if="showHiddenFiles" class="h-3.5 w-3.5" /><PhEyeSlash v-else class="h-3.5 w-3.5" /></PxIconButton>
+        <PxIconButton class="h-8 w-8 shrink-0 max-[720px]:h-9 max-[720px]:w-9" label="刷新" @click="refreshPreview"><PhArrowsClockwise class="h-3.5 w-3.5" :class="(directoryLoading.has('') || gitLoading) ? 'animate-spin' : ''" /></PxIconButton>
+        <PxIconButton v-if="!tabbed" class="h-8 w-8 shrink-0 max-[720px]:h-9 max-[720px]:w-9" label="关闭抽屉" @click="emit('close')"><PhX class="h-4 w-4" /></PxIconButton>
       </div>
     </header>
 
@@ -439,8 +439,8 @@ defineExpose({ openPath, refreshGit })
         <div v-if="fileLoading && !filePreview" class="theme-muted-text relative flex h-full items-center justify-center"><PxIconButton class="mobile-inspector-back absolute left-2 top-2 h-11 w-11" label="返回文件列表" @click="mobileDetailActive = false"><PhArrowLeft class="h-4 w-4" /></PxIconButton><PhCircleNotch class="h-4 w-4 animate-spin" /></div>
         <div v-else-if="!filePreview" class="theme-muted-text relative flex h-full flex-col items-center justify-center p-5 text-center text-xs"><PxIconButton class="mobile-inspector-back absolute left-2 top-2 h-11 w-11" label="返回文件列表" @click="mobileDetailActive = false"><PhArrowLeft class="h-4 w-4" /></PxIconButton><PhFiles class="mb-2 h-6 w-6" />选择文件进行预览</div>
         <template v-else>
-          <div class="preview-heading sticky top-0 z-[1] flex min-w-0 items-center gap-2 border-b px-3 py-2">
-            <PxIconButton class="mobile-inspector-back h-11 w-11 shrink-0" label="返回文件列表" @click="mobileDetailActive = false"><PhArrowLeft class="h-4 w-4" /></PxIconButton>
+          <div class="preview-heading sticky top-0 z-[1] flex min-w-0 items-center gap-2 border-b px-3 py-2 max-[720px]:gap-1 max-[720px]:px-2">
+            <PxIconButton class="mobile-inspector-back h-8 w-8 shrink-0 max-[720px]:h-9 max-[720px]:w-9" label="返回文件列表" @click="mobileDetailActive = false"><PhArrowLeft class="h-4 w-4" /></PxIconButton>
             <span class="min-w-0 flex-1 truncate font-mono text-[11px]" :title="filePreview.path">{{ filePreview.path }}</span>
             <span class="theme-muted-text shrink-0 text-[10px]">{{ formatBytes(filePreview.size) }}</span>
           </div>
@@ -486,8 +486,8 @@ defineExpose({ openPath, refreshGit })
       <div class="diff-pane relative min-h-0 min-w-0 flex-1 overflow-auto">
         <div v-if="!selectedDiffPath" class="theme-muted-text flex h-full flex-col items-center justify-center p-5 text-center text-xs"><PhGitBranch class="mb-2 h-6 w-6" />选择文件查看 Diff</div>
         <template v-else>
-          <div class="preview-heading sticky top-0 z-[1] flex min-w-0 items-center gap-2 border-b px-3 py-2 font-mono text-[11px]">
-            <PxIconButton class="mobile-inspector-back h-11 w-11 shrink-0" label="返回变更列表" @click="mobileDetailActive = false"><PhArrowLeft class="h-4 w-4" /></PxIconButton>
+          <div class="preview-heading sticky top-0 z-[1] flex min-w-0 items-center gap-2 border-b px-3 py-2 font-mono text-[11px] max-[720px]:gap-1 max-[720px]:px-2">
+            <PxIconButton class="mobile-inspector-back h-8 w-8 shrink-0 max-[720px]:h-9 max-[720px]:w-9" label="返回变更列表" @click="mobileDetailActive = false"><PhArrowLeft class="h-4 w-4" /></PxIconButton>
             <span class="truncate" :title="displayedDiffPath || selectedDiffPath">{{ displayedDiffPath || selectedDiffPath }}</span>
           </div>
           <div v-if="diffVideo" class="theme-muted-text flex flex-col items-center justify-center gap-3 p-6 text-center text-xs">
