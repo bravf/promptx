@@ -345,7 +345,7 @@ defineExpose({ restoreDraft })
         </div>
         <PhCircleNotch v-if="settingsLoading" class="theme-muted-text h-3.5 w-3.5 shrink-0 animate-spin" />
       </div>
-      <div class="composer-actions flex shrink-0 items-center gap-2">
+      <div class="composer-actions flex h-11 shrink-0 items-center gap-2">
         <div
           v-if="control"
           class="context-usage flex h-7 w-7 items-center justify-center rounded-full"
@@ -437,5 +437,6 @@ defineExpose({ restoreDraft })
   .composer-select-wrap :deep(.px-select-trigger) { min-height: 44px; }
   .context-usage { width: 32px; height: 32px; }
   .composer-actions { gap: 0.25rem; }
+  .composer-actions :deep(.composer-send-button) { width: 36px; height: 36px; }
 }
 </style>
