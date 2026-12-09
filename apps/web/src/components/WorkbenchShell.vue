@@ -80,6 +80,7 @@ provide('openForkSession', async taskId => { await refreshProjects(); await sele
 provide('timelineVisible', computed(() => !isMobile.value || mobileView.value === 'timeline'))
 const dialog = ref('')
 const importSessions = ref([])
+const importSessionList = ref(null)
 const importProviderFilter = ref('')
 const importQuery = ref('')
 const importLoading = ref(false)
@@ -413,11 +414,17 @@ async function openConversationDialog(project = null) {
 async function openImportDialog() { openManagedDialog('import'); importProviderFilter.value = ''; importQuery.value = ''; importError.value = ''; await loadImportSessions() }
 function cancelImportSearch() { if (importSearchTimer) clearTimeout(importSearchTimer); importSearchTimer = null; importSearchController?.abort(); importSearchController = null }
 async function loadImportSessions() {
+  if (importSessionList.value) importSessionList.value.scrollTop = 0
   importLoading.value = true; importError.value = ''; importSearchController?.abort()
   const controller = new AbortController(); importSearchController = controller
   try {
     const result = await v2Api.listImportableSessions({ providerId: importProviderFilter.value, query: importQuery.value, limit: 200, signal: controller.signal })
-    if (dialog.value === 'import' && importSearchController === controller) { importSessions.value = result.sessions || []; importError.value = (result.errors || []).map((item) => `${item.providerLabel || item.providerId}：${item.message}`).join('；') }
+    if (dialog.value === 'import' && importSearchController === controller) {
+      importSessions.value = result.sessions || []
+      importError.value = (result.errors || []).map((item) => `${item.providerLabel || item.providerId}：${item.message}`).join('；')
+      await nextTick()
+      if (importSearchController === controller && importSessionList.value) importSessionList.value.scrollTop = 0
+    }
   } catch (cause) { if (cause.name !== 'AbortError' && importSearchController === controller) { importSessions.value = []; importError.value = cause.message } }
   finally { if (importSearchController === controller) { importSearchController = null; importLoading.value = false } }
 }
@@ -740,7 +747,7 @@ onBeforeUnmount(() => {
             <div class="relative mt-2 flex min-h-0 flex-1 flex-col">
               <div v-if="importLoading && !importSessions.length" class="theme-muted-text flex h-full items-center justify-center text-xs"><PhCircleNotch class="mr-2 h-4 w-4 animate-spin" />正在扫描本机 Provider 会话</div>
               <div v-else-if="!importSessions.length" class="theme-muted-text flex h-full items-center justify-center text-xs">{{ importQuery.trim() ? '没有匹配的会话' : '没有可导入的会话' }}</div>
-              <div v-else class="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain pr-1">
+              <div v-else ref="importSessionList" class="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain pr-1">
                 <button v-for="session in importSessions" :key="`${session.providerId}:${session.providerHandleId}`" type="button" class="import-session-row flex w-full min-w-0 items-center gap-3 rounded-sm border px-3 py-2 text-left" :disabled="Boolean(importingId)" :aria-busy="importingId === session.providerHandleId" @click="importSession(session)">
                   <span class="import-provider-mark flex h-7 w-7 shrink-0 items-center justify-center rounded-sm"><AgentProviderIcon :provider-id="session.providerId" :label="providerLabel(session.providerId)" class="h-4 w-4" aria-hidden="true" /></span>
                   <span class="min-w-0 flex-1"><span class="import-session-title block truncate text-xs font-medium">{{ session.title }}</span><span class="import-session-meta theme-muted-text mt-0.5 flex min-w-0 items-center gap-2 text-[10px]"><span class="shrink-0">{{ providerLabel(session.providerId) }}</span><span class="opacity-60">·</span><span class="truncate">{{ formatImportActivity(session.lastActivityAt) }}</span></span><span class="theme-muted-text mt-0.5 block truncate font-mono text-[10px]" :title="session.cwd || '未记录工作目录，将使用当前项目目录'">{{ session.cwd || '未记录工作目录，将使用当前项目目录' }}</span><span class="theme-muted-text mt-0.5 block truncate text-[11px]">{{ session.lastPromptPreview || session.firstPromptPreview }}</span></span>
