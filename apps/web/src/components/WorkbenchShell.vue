@@ -608,8 +608,8 @@ onBeforeUnmount(() => {
         <PxButton variant="ghost" size="sm" class="sidebar-secondary-action mt-1 h-8 w-full justify-start px-2 text-left text-xs" @click="openImportDialog"><PhFolderOpen class="h-3.5 w-3.5 shrink-0" /><span>导入会话</span></PxButton>
       </div>
       <div class="shrink-0 px-2 pb-2">
-        <div class="session-list-switch flex items-center gap-1 py-1" role="group" aria-label="会话列表视图">
-          <button v-for="view in [{ id: 'workspace', label: '工作区' }, { id: 'recent', label: '最近' }]" :key="view.id" type="button" class="session-view-button rounded-sm px-2 py-1.5 text-xs" :class="{ 'is-active': sessionListView === view.id }" :aria-pressed="sessionListView === view.id" :disabled="Boolean(renamingTaskId)" @click="switchSessionListView(view.id)">{{ view.label }}</button>
+        <div class="session-list-switch flex w-max items-center py-1" role="group" aria-label="会话列表视图">
+          <button v-for="view in [{ id: 'workspace', label: '工作区' }, { id: 'recent', label: '最近' }]" :key="view.id" type="button" class="session-view-button rounded-sm px-3 py-1.5 text-xs" :class="{ 'is-active': sessionListView === view.id }" :aria-pressed="sessionListView === view.id" :disabled="Boolean(renamingTaskId)" @click="switchSessionListView(view.id)">{{ view.label }}</button>
         </div>
       </div>
       <div data-session-scroll class="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
@@ -803,10 +803,10 @@ onBeforeUnmount(() => {
 .conversation-radio input:focus-visible + .conversation-radio-option { outline: 2px solid var(--theme-focusRing); outline-offset: 2px; }
 .conversation-radio input:disabled + .conversation-radio-option { opacity: 0.5; cursor: not-allowed; }
 .conversation-radio-option { transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease; }
-.session-list-switch { width: max-content; padding: 2px; border: 1px solid var(--theme-borderMuted); border-radius: var(--theme-controlRadius); background: var(--theme-appPanelMuted); }
-.session-view-button { min-height: 2rem; border-radius: calc(var(--theme-controlRadius) - 2px); color: var(--theme-textMuted); transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease; }
+.session-list-switch { padding: 2px; border-radius: var(--theme-controlRadius); background: var(--theme-appPanelMuted); }
+.session-view-button { min-height: 2rem; border-radius: calc(var(--theme-controlRadius) - 2px); color: var(--theme-textMuted); transition: background-color 140ms ease, color 140ms ease; }
 .session-view-button:hover { color: var(--theme-textPrimary); }
-.session-view-button.is-active { background: var(--theme-appPanelStrong); color: var(--theme-textPrimary); box-shadow: 0 1px 2px color-mix(in srgb, var(--theme-textPrimary) 10%, transparent); }
+.session-view-button.is-active { background: var(--theme-accentSoft); color: var(--theme-accentText); }
 .session-view-button:disabled { cursor: not-allowed; opacity: 0.5; }
 .session-view-button:focus-visible { outline: 2px solid var(--theme-focusRing); outline-offset: -2px; }
 .recent-session-row { min-height: 56px; }
